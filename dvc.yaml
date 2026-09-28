@@ -1,0 +1,42 @@
+# DVC pipeline. Run everything with `dvc repro`, or one stage with `dvc repro validate`.
+# Paths mirror configs/data.yaml (tests/test_dvc_pipeline.py keeps them in sync).
+# Stages are re-run only when a listed dependency or parameter changes.
+
+stages:
+  download:
+    # Official archives -> data/raw/RDD2022/<country>/train/... (labelled part only).
+    # Archives are cached outside the pipeline (ROADVISION_ARCHIVE_DIR), so re-running
+    # this stage re-extracts but does not re-download.
+    cmd: python -m roadvision.data.cli download
+    deps:
+      - src/roadvision/data/download.py
+    params:
+      - configs/data.yaml:
+          - source
+          - countries
+          - layout
+    outs:
+      - data/raw/RDD2022
+
+  validate:
+    # Raw data -> per-image / per-object tables (Phase 3 input) + committed report.
+    cmd: python -m roadvision.data.cli validate
+    deps:
+      - data/raw/RDD2022
+      - src/roadvision/data/validate.py
+      - src/roadvision/data/voc.py
+      - src/roadvision/data/images.py
+      - src/roadvision/data/stats.py
+      - src/roadvision/data/report.py
+      - src/roadvision/data/plots.py
+    params:
+      - configs/data.yaml:
+          - classes
+          - countries
+          - image_extensions
+          - layout
+          - validation
+    outs:
+      - data/interim/rdd2022
+      - reports/data:
+          cache: false
