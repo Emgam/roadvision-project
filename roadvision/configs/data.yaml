@@ -1,0 +1,84 @@
+# Dataset configuration: single source of truth for paths, classes and the split.
+#
+# - Paths are relative to the project root.
+# - Validated by roadvision.utils.config.DataConfig: unknown keys are rejected,
+#   so a typo fails loudly instead of being silently ignored.
+# - DVC tracks this file as a params dependency: editing it re-runs the affected stages.
+
+name: RDD2022
+
+# Official per-country archives published by the CRDDC'2022 organisers
+# (https://github.com/sekilab/RoadDamageDetector). One zip per sub-dataset.
+source:
+  base_url: https://bigdatacup.s3.ap-northeast-1.amazonaws.com/2022/CRDDC2022/RDD2022/Country_Specific_Data_CRDDC2022
+  archive_pattern: "RDD2022_{country}.zip"
+
+# Unzipped labelled data, never modified by any later step (output of the `download` stage).
+raw_dir: data/raw/RDD2022
+
+# Validated per-image and per-object tables consumed by the conversion (`validate` stage).
+interim_dir: data/interim/rdd2022
+
+# YOLO-format dataset produced by the conversion pipeline (Phase 3).
+processed_dir: data/processed/rdd2022_yolo
+
+# Small, human-readable evidence committed to Git: statistics, issue list, figures, report.
+reports_dir: reports/data
+
+# Folder layout inside each country folder. Only `train/` is extracted: the labels of the
+# official `test/` images were never released.
+layout:
+  images: train/images
+  annotations: train/annotations/xmls
+
+# Sub-datasets exactly as named in the official release, with the number of labelled
+# (train) images reported in the RDD2022 paper (Arya et al., 2024). Validation compares
+# what is on disk against these counts to detect incomplete downloads.
+countries:
+  China_Drone: 2401
+  China_MotorBike: 1977
+  Czech: 2829
+  India: 7706
+  Japan: 10506
+  Norway: 8161
+  United_States: 4805
+
+image_extensions: [".jpg", ".jpeg", ".png"]
+
+# Classes kept for training. `id` is the YOLO class index: never renumber after training,
+# or every checkpoint, ONNX export and API response becomes inconsistent.
+# Any other label found in the XML files is reported by validation and excluded at
+# conversion time (Phase 3).
+classes:
+  - id: 0
+    code: D00
+    name: longitudinal_crack
+    display_name: Longitudinal Crack
+  - id: 1
+    code: D10
+    name: transverse_crack
+    display_name: Transverse Crack
+  - id: 2
+    code: D20
+    name: alligator_crack
+    display_name: Alligator Crack
+  - id: 3
+    code: D40
+    name: pothole
+    display_name: Pothole
+
+validation:
+  # Boxes whose shorter side is below this many pixels (in the original image) are flagged.
+  tiny_box_side_px: 4
+  # Training input sizes to simulate: reports how large boxes become once the image's long
+  # side is resized to each value (the letterbox resize YOLO applies). Feeds Experiment C.
+  analysis_imgsz: [640, 1024, 1280]
+  # Below this many pixels after resizing, a box is considered hard to learn.
+  small_after_resize_px: 8
+
+# Reproducible split of the labelled images (implemented in Phase 3).
+split:
+  seed: 42
+  train: 0.8
+  val: 0.1
+  test: 0.1
