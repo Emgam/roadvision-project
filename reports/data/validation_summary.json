@@ -1,0 +1,143 @@
+{
+  "countries": {
+    "China_Drone": {
+      "images_found": 2401,
+      "annotations_found": 2401,
+      "expected_images": 2401,
+      "matches_expected": true,
+      "usable_images": 2401,
+      "objects": 3840,
+      "valid_objects": 3068
+    },
+    "China_MotorBike": {
+      "images_found": 1977,
+      "annotations_found": 1977,
+      "expected_images": 1977,
+      "matches_expected": true,
+      "usable_images": 1977,
+      "objects": 4927,
+      "valid_objects": 4650
+    },
+    "Czech": {
+      "images_found": 2829,
+      "annotations_found": 2829,
+      "expected_images": 2829,
+      "matches_expected": true,
+      "usable_images": 2829,
+      "objects": 1745,
+      "valid_objects": 1745
+    },
+    "India": {
+      "images_found": 7706,
+      "annotations_found": 7706,
+      "expected_images": 7706,
+      "matches_expected": true,
+      "usable_images": 7706,
+      "objects": 8203,
+      "valid_objects": 6831
+    },
+    "Japan": {
+      "images_found": 10506,
+      "annotations_found": 10506,
+      "expected_images": 10506,
+      "matches_expected": true,
+      "usable_images": 10506,
+      "objects": 24754,
+      "valid_objects": 16469
+    },
+    "Norway": {
+      "images_found": 8161,
+      "annotations_found": 8161,
+      "expected_images": 8161,
+      "matches_expected": true,
+      "usable_images": 8161,
+      "objects": 11229,
+      "valid_objects": 11229
+    },
+    "United_States": {
+      "images_found": 4805,
+      "annotations_found": 4805,
+      "expected_images": 4805,
+      "matches_expected": true,
+      "usable_images": 4805,
+      "objects": 11014,
+      "valid_objects": 11014
+    }
+  },
+  "totals": {
+    "images_found": 38385,
+    "annotations_found": 38385,
+    "usable_images": 38385,
+    "objects": 65712,
+    "valid_objects": 55006
+  },
+  "issues": {
+    "degenerate_box": {
+      "severity": "error",
+      "description": "box has zero or negative width or height",
+      "total": 1,
+      "by_country": {
+        "Japan": 1
+      }
+    },
+    "duplicate_box": {
+      "severity": "warning",
+      "description": "same label and coordinates as another object in the image",
+      "total": 1,
+      "by_country": {
+        "Japan": 1
+      }
+    },
+    "duplicate_image": {
+      "severity": "warning",
+      "description": "byte-identical to another image (must stay in one split)",
+      "total": 2,
+      "by_country": {
+        "United_States": 2
+      }
+    },
+    "exif_rotated": {
+      "severity": "warning",
+      "description": "EXIF orientation would rotate the pixels the boxes refer to",
+      "total": 2,
+      "by_country": {
+        "India": 2
+      }
+    },
+    "tiny_box": {
+      "severity": "warning",
+      "description": "box's shorter side is below the configured threshold",
+      "total": 3,
+      "by_country": {
+        "Japan": 3
+      }
+    },
+    "no_objects": {
+      "severity": "info",
+      "description": "annotation contains no object (background image)",
+      "total": 11724,
+      "by_country": {
+        "China_Drone": 5,
+        "Czech": 1757,
+        "India": 3921,
+        "Japan": 794,
+        "Norway": 5247
+      }
+    },
+    "unknown_label": {
+      "severity": "info",
+      "description": "label outside the configured classes (excluded from training)",
+      "total": 10705,
+      "by_country": {
+        "China_Drone": 772,
+        "China_MotorBike": 277,
+        "India": 1372,
+        "Japan": 8284
+      }
+    }
+  },
+  "exact_duplicates": {
+    "groups": 1,
+    "images": 2
+  }
+}

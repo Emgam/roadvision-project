@@ -1,0 +1,117 @@
+schema: '2.0'
+stages:
+  download:
+    cmd: python -m roadvision.data.cli download
+    deps:
+    - path: src/roadvision/data/download.py
+      hash: md5
+      md5: be568007596570826f2fb029acc54b3f
+      size: 15432
+    params:
+      configs/data.yaml:
+        countries:
+          China_Drone: 2401
+          China_MotorBike: 1977
+          Czech: 2829
+          India: 7706
+          Japan: 10506
+          Norway: 8161
+          United_States: 4805
+        layout:
+          images: train/images
+          annotations: train/annotations/xmls
+        source:
+          url: https://ndownloader.figshare.com/files/38030910
+          archive_name: RDD2022_released_through_CRDDC2022.zip
+          size_bytes: 13264172619
+          md5: b62bd51d2ffcfaa76c60f234f0cc2bb3
+    outs:
+    - path: data/raw/RDD2022
+      hash: md5
+      md5: bf29f876b122acefb4c98493261ae14c.dir
+      size: 11095155101
+      nfiles: 76770
+  validate:
+    cmd: python -m roadvision.data.cli validate
+    deps:
+    - path: data/raw/RDD2022
+      hash: md5
+      md5: bf29f876b122acefb4c98493261ae14c.dir
+      size: 11095155101
+      nfiles: 76770
+    - path: src/roadvision/data/images.py
+      hash: md5
+      md5: 1680c79edfe396b7ac7a4f75146964c2
+      size: 3826
+    - path: src/roadvision/data/plots.py
+      hash: md5
+      md5: 82f9c2882f8e0f2d84933e0be2522368
+      size: 8046
+    - path: src/roadvision/data/report.py
+      hash: md5
+      md5: 12ad6ffbd855b46c896bee51afb87ecf
+      size: 10470
+    - path: src/roadvision/data/stats.py
+      hash: md5
+      md5: a677c9bbf4138000aecc6063d7d57368
+      size: 9479
+    - path: src/roadvision/data/validate.py
+      hash: md5
+      md5: 472f040a9e65c2af8fe2228eca453723
+      size: 20276
+    - path: src/roadvision/data/voc.py
+      hash: md5
+      md5: 0cb3fe6c3c2525bff6a7b710f2c56001
+      size: 3517
+    params:
+      configs/data.yaml:
+        classes:
+        - id: 0
+          code: D00
+          name: longitudinal_crack
+          display_name: Longitudinal Crack
+        - id: 1
+          code: D10
+          name: transverse_crack
+          display_name: Transverse Crack
+        - id: 2
+          code: D20
+          name: alligator_crack
+          display_name: Alligator Crack
+        - id: 3
+          code: D40
+          name: pothole
+          display_name: Pothole
+        countries:
+          China_Drone: 2401
+          China_MotorBike: 1977
+          Czech: 2829
+          India: 7706
+          Japan: 10506
+          Norway: 8161
+          United_States: 4805
+        image_extensions:
+        - .jpg
+        - .jpeg
+        - .png
+        layout:
+          images: train/images
+          annotations: train/annotations/xmls
+        validation:
+          tiny_box_side_px: 4
+          analysis_imgsz:
+          - 640
+          - 1024
+          - 1280
+          small_after_resize_px: 8
+    outs:
+    - path: data/interim/rdd2022
+      hash: md5
+      md5: d1a6ac9d0760c74326a692e831444e2a.dir
+      size: 12320795
+      nfiles: 2
+    - path: reports/data
+      hash: md5
+      md5: 56e75253f79b770607a46029e6c53b6c.dir
+      size: 1158484
+      nfiles: 8
