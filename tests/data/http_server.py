@@ -14,6 +14,7 @@ class FakeServer:
         self.support_range = True
         self.drop_after: int | None = None  # close the connection after N bytes, once
         self.requests: list[dict[str, str]] = []
+        self.redirects: dict[str, str] = {}  # path -> location, like figshare's download links
         server = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -22,6 +23,12 @@ class FakeServer:
 
             def do_GET(self) -> None:
                 server.requests.append(dict(self.headers))
+                if self.path in server.redirects:
+                    self.send_response(302)
+                    self.send_header("Location", server.redirects[self.path])
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
                 data = server.files.get(self.path)
                 if data is None:
                     self.send_error(404)

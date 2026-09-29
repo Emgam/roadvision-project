@@ -2,23 +2,29 @@
 
 from __future__ import annotations
 
+import hashlib
 import zipfile
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
+from roadvision.data import download
 from roadvision.data.download import (
     DownloadError,
     ExtractionError,
     download_file,
     extract_country,
+    extract_from_bundle,
+    find_nested_archive,
     plan_extraction,
     prepare_countries,
+    verify_archive,
 )
+from roadvision.utils.config import DataConfig, SourceConfig
 
 from .http_server import FakeServer
-from .synthetic import SyntheticDataset, zip_country
+from .synthetic import SyntheticDataset, build_bundle, published_source, zip_country
 
 PAYLOAD = bytes(range(256)) * 4096  # 1 MiB
 
@@ -68,6 +74,18 @@ def test_dropped_connection_is_resumed(server: FakeServer, tmp_path: Path) -> No
     assert target.read_bytes() == PAYLOAD
     assert len(server.requests) == 2
     assert server.requests[1]["Range"].startswith("bytes=")
+
+
+def test_resume_survives_a_redirect_to_a_signed_url(server: FakeServer, tmp_path: Path) -> None:
+    """figshare answers with a 302 to a short-lived storage URL: Range must follow it."""
+    server.redirects["/files/1"] = f"{server.url}/a.zip"
+    target = tmp_path / "a.zip"
+    target.with_name("a.zip.part").write_bytes(PAYLOAD[:500_000])
+
+    download_file(f"{server.url}/files/1", target, sleep=no_sleep)
+
+    assert target.read_bytes() == PAYLOAD
+    assert [r.get("Range") for r in server.requests] == ["bytes=500000-", "bytes=500000-"]
 
 
 def test_server_without_range_support_restarts_cleanly(server: FakeServer, tmp_path: Path) -> None:
@@ -132,6 +150,10 @@ def test_plan_extraction_falls_back_when_country_folder_is_absent() -> None:
     assert [str(p) for p in plan.values()] == ["train/images/a.jpg"]
 
 
+def test_plan_extraction_without_fallback_needs_the_country_folder() -> None:
+    assert plan_extraction(["train/images/a.jpg"], "Czech", allow_fallback=False) == {}
+
+
 def test_plan_extraction_rejects_path_traversal() -> None:
     with pytest.raises(ExtractionError, match="unsafe path"):
         plan_extraction(["Czech/train/../../../evil.txt"], "Czech")
@@ -178,27 +200,115 @@ def test_corrupt_archive_leaves_no_partial_folder(tmp_path: Path) -> None:
     assert not (tmp_path / ".Czech.partial").exists()
 
 
+# --------------------------------------------------------------------------- verification
+def test_verify_archive_accepts_the_published_checksum(tmp_path: Path) -> None:
+    archive = tmp_path / "a.zip"
+    archive.write_bytes(PAYLOAD)
+    digest = hashlib.md5(PAYLOAD, usedforsecurity=False).hexdigest()
+
+    verify_archive(archive, len(PAYLOAD), digest)
+
+    assert (tmp_path / "a.zip.verified").is_file()
+
+
+def test_verified_archive_is_not_hashed_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    archive = tmp_path / "a.zip"
+    archive.write_bytes(PAYLOAD)
+    digest = hashlib.md5(PAYLOAD, usedforsecurity=False).hexdigest()
+    verify_archive(archive, len(PAYLOAD), digest)
+
+    def fail(_: Path) -> str:
+        raise AssertionError("MD5 recomputed")
+
+    monkeypatch.setattr(download, "file_md5", fail)
+    verify_archive(archive, len(PAYLOAD), digest)  # the marker short-circuits
+
+
+def test_wrong_checksum_is_rejected(tmp_path: Path) -> None:
+    archive = tmp_path / "a.zip"
+    archive.write_bytes(PAYLOAD)
+    with pytest.raises(DownloadError, match="corrupt"):
+        verify_archive(archive, len(PAYLOAD), "0" * 32)
+    assert not (tmp_path / "a.zip.verified").exists()
+
+
+def test_wrong_size_is_rejected_before_hashing(tmp_path: Path) -> None:
+    archive = tmp_path / "a.zip"
+    archive.write_bytes(PAYLOAD[:10])
+    with pytest.raises(DownloadError, match="published size"):
+        verify_archive(archive, len(PAYLOAD), "0" * 32)
+
+
+# --------------------------------------------------------------------------- multi-country archive
+@pytest.mark.parametrize("nested", [True, False], ids=["nested-zips", "folders"])
+def test_extract_from_bundle(
+    synthetic_dataset: SyntheticDataset, tmp_path: Path, nested: bool
+) -> None:
+    bundle = build_bundle(synthetic_dataset, tmp_path / "bundle.zip", nested=nested)
+    out = tmp_path / "raw"
+    out.mkdir()
+
+    count = extract_from_bundle(bundle, "China_Drone", out, work_dir=tmp_path)
+
+    assert count == 4  # 2 images + 2 annotations, official test/ folder skipped
+    assert (out / "China_Drone" / "train" / "images" / "China_Drone_000001.jpg").is_file()
+    assert not (out / "Czech").exists()  # only the requested country
+    assert not list(tmp_path.glob(".*.inner.zip"))  # temporary nested archive removed
+
+
+def test_bundle_without_the_country_fails_clearly(
+    synthetic_dataset: SyntheticDataset, tmp_path: Path
+) -> None:
+    bundle = build_bundle(synthetic_dataset, tmp_path / "bundle.zip", nested=True)
+    with pytest.raises(ExtractionError, match=r"neither 'Japan/train/' nor 'Japan.zip'"):
+        extract_from_bundle(bundle, "Japan", tmp_path, work_dir=tmp_path)
+
+
+def test_find_nested_archive_ignores_junk_and_accepts_prefixed_names(tmp_path: Path) -> None:
+    archive = tmp_path / "x.zip"
+    with zipfile.ZipFile(archive, "w") as zf:
+        zf.writestr("__MACOSX/data/._Czech.zip", b"x")
+        zf.writestr("data/RDD2022_Czech.zip", b"x")
+    with zipfile.ZipFile(archive) as zf:
+        found = find_nested_archive(zf.infolist(), "czech")
+    assert found is not None and found.filename == "data/RDD2022_Czech.zip"
+
+
 # --------------------------------------------------------------------------- orchestration
+def serve_bundle(dataset: SyntheticDataset, tmp_path: Path, fake: FakeServer) -> DataConfig:
+    bundle = build_bundle(dataset, tmp_path / "published" / "RDD2022.zip", nested=True)
+    fake.files["/files/1"] = bundle.read_bytes()
+    source = SourceConfig.model_validate(published_source(bundle, f"{fake.url}/files/1"))
+    return dataset.config.model_copy(update={"source": source, "raw_dir": tmp_path / "fresh"})
+
+
 def test_prepare_countries_end_to_end(synthetic_dataset: SyntheticDataset, tmp_path: Path) -> None:
-    config = synthetic_dataset.config
     with FakeServer() as fake:
-        for country in config.countries:
-            zipped = zip_country(synthetic_dataset, country, tmp_path / f"{country}.zip")
-            fake.files[f"/{config.source.archive_name(country)}"] = zipped.read_bytes()
-        config = config.model_copy(
-            update={
-                "source": config.source.model_copy(update={"base_url": fake.url}),
-                "raw_dir": tmp_path / "fresh_raw",
-            }
-        )
+        config = serve_bundle(synthetic_dataset, tmp_path, fake)
         archives = tmp_path / "archives"
-        results = prepare_countries(config, archives, ["Czech"])
-        assert results[0].downloaded and results[0].extracted_files
+
+        results = prepare_countries(config, archives, ["Czech", "China_Drone"])
+        assert [r.country for r in results] == ["Czech", "China_Drone"]
+        assert all(r.downloaded and r.extracted_files for r in results)
         assert (config.raw_dir / "Czech" / "train" / "images" / "Czech_000002.jpg").is_file()
+        assert (archives / "RDD2022.zip.verified").is_file()
 
-        again = prepare_countries(config, archives, ["Czech"])  # cached archive, folder kept
-        assert not again[0].downloaded and again[0].extracted_files is None
+        again = prepare_countries(config, archives, ["Czech"])  # nothing to do, no request
+        assert again[0].extracted_files is None
 
-        forced = prepare_countries(config, archives, ["Czech"], force=True)
+        forced = prepare_countries(config, archives, ["Czech"], force=True)  # cached archive
         assert forced[0].extracted_files == results[0].extracted_files
         assert len(fake.requests) == 1  # the archive was downloaded exactly once
+
+
+def test_corrupt_download_is_not_extracted(
+    synthetic_dataset: SyntheticDataset, tmp_path: Path
+) -> None:
+    with FakeServer() as fake:
+        config = serve_bundle(synthetic_dataset, tmp_path, fake)
+        bad = config.source.model_copy(update={"md5": "f" * 32})
+        with pytest.raises(DownloadError, match="corrupt"):
+            prepare_countries(config.model_copy(update={"source": bad}), tmp_path / "a", ["Czech"])
+    assert not (config.raw_dir / "Czech").exists()

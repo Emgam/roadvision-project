@@ -6,6 +6,7 @@ committed. `EXPECTED` documents, per file stem, which issue codes must be report
 
 from __future__ import annotations
 
+import hashlib
 import io
 import zipfile
 from dataclasses import dataclass
@@ -218,3 +219,37 @@ def zip_country(
         zf.writestr(f"{prefix}{country}/test/images/unlabelled.jpg", b"x")
         zf.writestr(f"__MACOSX/{prefix}{country}/._junk", b"x")
     return destination
+
+
+def build_bundle(dataset: SyntheticDataset, destination: Path, *, nested: bool) -> Path:
+    """One archive holding every country, like the published RDD2022 archive.
+
+    nested=True: one ``<country>.zip`` per country inside the archive.
+    nested=False: plain ``<country>/train/...`` folders inside the archive.
+    """
+    work = destination.parent / f".{destination.stem}_parts"
+    work.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(destination, "w", zipfile.ZIP_DEFLATED) as bundle:
+        bundle.writestr("RDD2022_all_countries/README.txt", "dataset notes")
+        bundle.writestr("__MACOSX/RDD2022_all_countries/._Czech.zip", b"junk")
+        for country in dataset.config.countries:
+            if nested:
+                inner = zip_country(dataset, country, work / f"{country}.zip")
+                bundle.write(inner, f"RDD2022_all_countries/{country}.zip")
+            else:
+                source = Path(dataset.config.raw_dir) / country
+                for path in sorted(source.rglob("*")):
+                    if path.is_file():
+                        relative = path.relative_to(source).as_posix()
+                        bundle.write(path, f"RDD2022_all_countries/{country}/{relative}")
+    return destination
+
+
+def published_source(archive: Path, url: str) -> dict[str, object]:
+    """The `source` config section for `archive` served at `url`, with its real size/MD5."""
+    return {
+        "url": url,
+        "archive_name": archive.name,
+        "size_bytes": archive.stat().st_size,
+        "md5": hashlib.md5(archive.read_bytes(), usedforsecurity=False).hexdigest(),
+    }

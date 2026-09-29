@@ -91,7 +91,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="roadvision-data", description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
 
-    download = sub.add_parser("download", help="download and extract the official archives")
+    download = sub.add_parser(
+        "download", help="download the official archive and extract each country"
+    )
     download.add_argument("--countries", nargs="+", metavar="NAME", help="subset of countries")
     download.add_argument("--force", action="store_true", help="re-extract existing folders")
     download.set_defaults(handler=run_download)

@@ -1,8 +1,13 @@
-"""Download the official RDD2022 archives and extract their labelled part.
+"""Download the official RDD2022 archive and extract the labelled part of each country.
+
+The dataset is published as one archive holding every country. Depending on how it was
+packed, each country is either a folder (``<country>/train/...``) or a nested zip
+(``<country>.zip``); both layouts are handled.
 
 Guarantees:
 - downloads resume after an interruption (HTTP Range) and are retried on transient errors;
 - an archive only gets its final name once its size matches what the server announced;
+- the archive is checked against the published size and MD5 before anything is extracted;
 - every extracted file is CRC-checked by :mod:`zipfile` while it is written;
 - a country folder appears only once it is completely extracted (staging folder + rename);
 - zip entries that would escape the target folder are rejected.
@@ -10,6 +15,7 @@ Guarantees:
 
 from __future__ import annotations
 
+import hashlib
 import http.client
 import re
 import shutil
@@ -21,7 +27,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
-from roadvision.utils.config import DataConfig
+from roadvision.utils.config import DataConfig, SourceConfig
 from roadvision.utils.log import get_logger
 from roadvision.utils.paths import remove_tree
 
@@ -161,6 +167,48 @@ def download_file(
     )
 
 
+# --------------------------------------------------------------------------- verification
+def file_md5(path: Path) -> str:
+    """MD5 of a (large) file, logging progress."""
+    digest = hashlib.md5(usedforsecurity=False)
+    progress = _Progress(f"MD5 of {path.name}", path.stat().st_size)
+    with path.open("rb") as handle:
+        while chunk := handle.read(8 * CHUNK_SIZE):
+            digest.update(chunk)
+            progress.update(len(chunk))
+    return digest.hexdigest()
+
+
+def verify_archive(path: Path, expected_size: int | None, expected_md5: str | None) -> None:
+    """Check the archive against its published size and MD5.
+
+    The MD5 of a 13 GB file takes about a minute, so a successful check is remembered in
+    ``<archive>.verified`` (tied to the file's size and modification time).
+    """
+    stat = path.stat()
+    if expected_size is not None and stat.st_size != expected_size:
+        raise DownloadError(
+            f"{path.name} is {stat.st_size:,} bytes but the published size is "
+            f"{expected_size:,}. Delete it and run the command again.",
+            retryable=False,
+        )
+    if expected_md5 is None:
+        return
+    marker = path.with_name(path.name + ".verified")
+    stamp = f"{expected_md5} {stat.st_size} {stat.st_mtime_ns}"
+    if marker.is_file() and marker.read_text(encoding="utf-8").strip() == stamp:
+        return
+    logger.info(f"verifying the MD5 checksum of {path.name} (done once)")
+    actual = file_md5(path)
+    if actual != expected_md5:
+        raise DownloadError(
+            f"{path.name} is corrupt: MD5 {actual}, expected {expected_md5}. "
+            "Delete it and run the command again.",
+            retryable=False,
+        )
+    marker.write_text(stamp + "\n", encoding="utf-8")
+
+
 # --------------------------------------------------------------------------- extraction
 def _is_junk(name: str) -> bool:
     parts = PurePosixPath(name).parts
@@ -169,11 +217,14 @@ def _is_junk(name: str) -> bool:
     )
 
 
-def plan_extraction(names: Iterable[str], country: str) -> dict[str, PurePosixPath]:
+def plan_extraction(
+    names: Iterable[str], country: str, *, allow_fallback: bool = True
+) -> dict[str, PurePosixPath]:
     """Map zip entry names to paths relative to the country folder (``train/...``).
 
-    Entries are matched on ``<country>/train/`` wherever that appears in the path. If the
-    archive has no country folder at all, entries under ``train/`` are used instead.
+    Entries are matched on ``<country>/train/`` wherever that appears in the path. For a
+    single-country archive without a country folder (`allow_fallback`), entries under
+    ``train/`` are used instead.
     """
     names = [n.replace("\\", "/") for n in names]
     files = [n for n in names if not n.endswith("/") and not _is_junk(n)]
@@ -181,7 +232,7 @@ def plan_extraction(names: Iterable[str], country: str) -> dict[str, PurePosixPa
     loose = re.compile(rf"(?:^|/){SUBSET}/(.+)$", re.IGNORECASE)
 
     plan = {n: m.group(1) for n in files if (m := strict.search(n))}
-    if not plan:
+    if not plan and allow_fallback:
         plan = {n: m.group(1) for n in files if (m := loose.search(n))}
         if plan:
             logger.warning(f"no '{country}/' folder in the archive; using its '{SUBSET}/' entries")
@@ -195,7 +246,9 @@ def plan_extraction(names: Iterable[str], country: str) -> dict[str, PurePosixPa
     return safe
 
 
-def extract_country(archive: Path, country: str, raw_dir: Path) -> int:
+def extract_country(
+    archive: Path, country: str, raw_dir: Path, *, allow_fallback: bool = True
+) -> int:
     """Extract the ``train/`` part of `archive` into ``raw_dir/<country>``. Returns file count."""
     target = raw_dir / country
     staging = raw_dir / f".{country}.partial"
@@ -206,7 +259,7 @@ def extract_country(archive: Path, country: str, raw_dir: Path) -> int:
     try:
         with zipfile.ZipFile(archive) as zf:
             infos = {info.filename.replace("\\", "/"): info for info in zf.infolist()}
-            plan = plan_extraction(infos, country)
+            plan = plan_extraction(infos, country, allow_fallback=allow_fallback)
             if not plan:
                 sample = ", ".join(list(infos)[:5])
                 raise ExtractionError(
@@ -233,6 +286,56 @@ def extract_country(archive: Path, country: str, raw_dir: Path) -> int:
     return len(plan)
 
 
+def find_nested_archive(infos: Iterable[zipfile.ZipInfo], country: str) -> zipfile.ZipInfo | None:
+    """The ``<country>.zip`` (or ``RDD2022_<country>.zip``) entry of a multi-country archive."""
+    wanted = {f"{country}.zip".lower(), f"rdd2022_{country}.zip".lower()}
+    matches = [
+        info
+        for info in infos
+        if not _is_junk(info.filename.replace("\\", "/"))
+        and PurePosixPath(info.filename.replace("\\", "/")).name.lower() in wanted
+    ]
+    return min(matches, key=lambda info: len(info.filename)) if matches else None
+
+
+def extract_from_bundle(bundle: Path, country: str, raw_dir: Path, work_dir: Path) -> int:
+    """Extract one country from the multi-country archive (folder or nested-zip layout)."""
+    inner = work_dir / f".{country}.inner.zip"
+    try:
+        with zipfile.ZipFile(bundle) as zf:
+            infos = zf.infolist()
+            names = [info.filename for info in infos]
+            if plan_extraction(names, country, allow_fallback=False):
+                nested = None
+            else:
+                nested = find_nested_archive(infos, country)
+                if nested is None:
+                    sample = ", ".join(names[:10])
+                    raise ExtractionError(
+                        f"{bundle.name} contains neither '{country}/{SUBSET}/' nor "
+                        f"'{country}.zip'. First entries: {sample}"
+                    )
+                logger.info(
+                    f"{country}: unpacking nested {nested.filename} "
+                    f"({nested.file_size / 1e6:,.0f} MB)"
+                )
+                with zf.open(nested) as source, inner.open("wb") as sink:
+                    shutil.copyfileobj(source, sink, CHUNK_SIZE)  # CRC checked at EOF
+    except zipfile.BadZipFile as exc:
+        inner.unlink(missing_ok=True)
+        raise ExtractionError(f"{bundle} is corrupt ({exc}); delete it and download again") from exc
+    except BaseException:
+        inner.unlink(missing_ok=True)
+        raise
+
+    if nested is None:
+        return extract_country(bundle, country, raw_dir, allow_fallback=False)
+    try:
+        return extract_country(inner, country, raw_dir)
+    finally:
+        inner.unlink(missing_ok=True)
+
+
 # --------------------------------------------------------------------------- orchestration
 def prepare_countries(
     config: DataConfig,
@@ -242,24 +345,34 @@ def prepare_countries(
     force: bool = False,
     downloader: Callable[[str, Path], bool] = download_file,
 ) -> list[CountryResult]:
-    """Ensure each country's archive is downloaded and its labelled part extracted."""
+    """Ensure the archive is downloaded and verified, and each country extracted.
+
+    Nothing is downloaded when every requested country folder already exists.
+    """
+    source: SourceConfig = config.source
     raw_dir = Path(config.raw_dir)
     raw_dir.mkdir(parents=True, exist_ok=True)
+    archive = archive_dir / source.archive_name
+    countries = list(countries)
+    pending = [c for c in countries if force or not (raw_dir / c).exists()]
+    if not pending:
+        logger.info("all requested countries are already extracted (use --force to redo)")
+        return [CountryResult(c, archive, False, None) for c in countries]
+
+    logger.info(f"archive: {archive}")
+    downloaded = downloader(source.url, archive)
+    verify_archive(archive, source.size_bytes, source.md5)
+
     results = []
     for country in countries:
-        archive = archive_dir / config.source.archive_name(country)
-        url = config.source.url_for(country)
-        logger.info(f"{country}: archive {archive}")
-        downloaded = downloader(url, archive)
-
         target = raw_dir / country
-        if target.exists() and not force:
+        if country not in pending:
             logger.info(f"{country}: {target} already exists, kept (use --force to re-extract)")
             results.append(CountryResult(country, archive, downloaded, None))
             continue
         if target.exists():
             remove_tree(target)
-        count = extract_country(archive, country, raw_dir)
+        count = extract_from_bundle(archive, country, raw_dir, archive_dir)
         logger.info(f"{country}: extracted {count} files", extra={"country": country})
         results.append(CountryResult(country, archive, downloaded, count))
     return results

@@ -100,7 +100,7 @@ dvc repro                                 # download -> validate (re-runs only w
 
 | Stage | Command | Output |
 |---|---|---|
-| `download` | `roadvision-data download` | `data/raw/RDD2022/<country>/train/` from the official archives |
+| `download` | `roadvision-data download` | `data/raw/RDD2022/<country>/train/` from the official figshare archive (size and MD5 verified) |
 | `validate` | `roadvision-data validate` | `data/interim/rdd2022/{images,objects}.csv` + `reports/data/` |
 
 Both commands also run standalone and accept `--countries` for quick trials. Downloads
@@ -186,9 +186,10 @@ imports as `roadvision.*` instead of the ambiguous `src.*`.
 
 ## Licensing notes
 
-- **RDD2022** images are released under
-  [CC BY-SA 4.0](https://github.com/sekilab/RoadDamageDetector): attribution is required,
-  and derived data keeps the same licence.
+- **RDD2022**: the [figshare record](https://figshare.com/articles/dataset/RDD2022_-_The_multi-national_Road_Damage_Dataset_released_through_CRDDC_2022/21431547)
+  lists CC BY 4.0, and the organisers' [GitHub README](https://github.com/sekilab/RoadDamageDetector)
+  states CC BY-SA 4.0. Attribute the authors, and share any derived data under the same
+  terms to satisfy both.
 - **Ultralytics YOLO** is AGPL-3.0. Pick a licence for this repository that is compatible
   with it before publishing.
 

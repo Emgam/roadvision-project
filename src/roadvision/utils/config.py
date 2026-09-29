@@ -47,23 +47,12 @@ class ClassSpec(_StrictModel):
 
 
 class SourceConfig(_StrictModel):
-    """Where the official archives are downloaded from."""
+    """Where the dataset archive is downloaded from, and how to verify it."""
 
-    base_url: str = Field(pattern=r"^https?://\S+$")
-    archive_pattern: str = Field(min_length=1)
-
-    @field_validator("archive_pattern")
-    @classmethod
-    def _has_country_placeholder(cls, value: str) -> str:
-        if "{country}" not in value or "/" in value:
-            raise ValueError("archive_pattern must be a file name containing '{country}'")
-        return value
-
-    def archive_name(self, country: str) -> str:
-        return self.archive_pattern.format(country=country)
-
-    def url_for(self, country: str) -> str:
-        return f"{self.base_url.rstrip('/')}/{self.archive_name(country)}"
+    url: str = Field(pattern=r"^https?://\S+$")
+    archive_name: str = Field(pattern=r"^[A-Za-z0-9._-]+$", description="local file name")
+    size_bytes: PositiveInt | None = Field(default=None, description="published size")
+    md5: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$", description="published MD5")
 
 
 class LayoutConfig(_StrictModel):

@@ -7,7 +7,7 @@ by the DVC pipeline (`dvc.yaml`) and versioned by the content hashes in `dvc.loc
 
 ```
 data/
-├── archives/                    # downloaded official zips (~12.4 GB), a local cache, not versioned
+├── archives/                    # the downloaded official archive (13.3 GB), a local cache, not versioned
 ├── raw/RDD2022/                 # `download` stage: labelled part of each archive, never modified
 │   ├── China_Drone/train/{images,annotations/xmls}/
 │   ├── China_MotorBike/train/...
@@ -35,16 +35,28 @@ never released. Our own train/val/test split is made from the labelled images in
 
 ## Disk space
 
-About 12.4 GB of archives plus about 10 GB extracted. With
+The archive is 13.3 GB, plus about 10 GB once extracted. While a country packed as a
+nested zip is being unpacked, that zip is written temporarily (Norway's is about 10 GB),
+so keep about 35 GB free. With
 `dvc config cache.type hardlink,symlink`, DVC's cache links to these files instead of
 copying them. Once `dvc repro` has succeeded you can delete `data/archives/`, but
 re-running the `download` stage will then download everything again.
 
-Norway alone is 9.9 GB (3650×2044 panoramas). For quick trials, pass
-`--countries China_Drone China_MotorBike` (about 340 MB) to the commands.
+The dataset is published as a single archive, so the whole 13.3 GB must be downloaded
+before any country can be extracted. Once it is on disk, `--countries` limits extraction
+and validation to a subset, for quick trials.
 
 ## Source and licence
 
-RDD2022, published by the CRDDC'2022 organisers:
-<https://github.com/sekilab/RoadDamageDetector>. The images are licensed **CC BY-SA 4.0**:
-attribution is required, and derived datasets must keep the same licence.
+RDD2022, published by the CRDDC'2022 organisers. The official permanent copy is on
+[figshare](https://figshare.com/articles/dataset/RDD2022_-_The_multi-national_Road_Damage_Dataset_released_through_CRDDC_2022/21431547)
+(article 21431547). The older per-country Amazon S3 links in the
+[GitHub README](https://github.com/sekilab/RoadDamageDetector) now answer HTTP 403.
+
+The download is checked against the size and MD5 that figshare publishes before anything
+is extracted. If the download itself keeps failing, you can download the file in a
+browser from the figshare page and save it as
+`data/archives/RDD2022_released_through_CRDDC2022.zip`. It is verified the same way.
+
+Licence: the figshare record lists CC BY 4.0, and the GitHub README states CC BY-SA 4.0.
+Attribute the authors, and share derived data under the same terms to satisfy both.

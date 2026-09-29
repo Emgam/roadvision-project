@@ -86,8 +86,10 @@ def test_relative_config_path_is_resolved_from_root_not_cwd(
         (lambda c: c.update(image_extensions=["jpg"]), "must look like '.jpg'"),
         (lambda c: c.update(processed_dir=c["raw_dir"] + "/yolo"), "must not contain each other"),
         (lambda c: c.update(reports_dir=c["interim_dir"]), "must not contain each other"),
-        (lambda c: c["source"].update(archive_pattern="RDD2022.zip"), "{country}"),
-        (lambda c: c["source"].update(base_url="ftp://x"), "should match pattern"),
+        (lambda c: c["source"].update(archive_name="../evil.zip"), "should match pattern"),
+        (lambda c: c["source"].update(url="ftp://x"), "should match pattern"),
+        (lambda c: c["source"].update(md5="not-a-checksum"), "should match pattern"),
+        (lambda c: c["source"].update(size_bytes=0), "greater than 0"),
         (lambda c: c["layout"].update(images="../outside"), "stay inside"),
         (lambda c: c["validation"].update(analysis_imgsz=[640, 650]), "multiples of 32"),
     ],
@@ -105,8 +107,10 @@ def test_relative_config_path_is_resolved_from_root_not_cwd(
         "bad-extension",
         "processed-inside-raw",
         "reports-equals-interim",
-        "pattern-without-country",
+        "archive-name-with-path",
         "non-http-url",
+        "bad-md5",
+        "zero-size",
         "layout-escapes-folder",
         "imgsz-not-multiple-of-32",
     ],
@@ -138,8 +142,8 @@ def test_duplicate_yaml_keys_are_rejected(
 
 def test_source_urls_and_country_folders(settings: Settings) -> None:
     config = load_data_config(settings=settings)
-    assert config.source.url_for("Czech").endswith("/RDD2022_Czech.zip")
-    assert config.source.url_for("Czech").startswith("https://")
+    assert config.source.url.startswith("https://")
+    assert config.source.size_bytes and config.source.md5 and len(config.source.md5) == 32
     assert config.images_dir("Czech") == config.raw_dir / "Czech" / "train" / "images"
     assert config.annotations_dir("Czech").parts[-3:] == ("train", "annotations", "xmls")
     assert sum(config.countries.values()) == 38_385  # labelled images in the RDD2022 paper

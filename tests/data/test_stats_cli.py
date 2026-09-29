@@ -7,6 +7,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+import yaml
 
 from roadvision.data import cli
 from roadvision.data.stats import compute_statistics, describe, summarize_validation, valid_boxes
@@ -15,7 +16,7 @@ from roadvision.utils.paths import remove_tree
 from roadvision.utils.settings import get_settings
 
 from .http_server import FakeServer
-from .synthetic import SyntheticDataset, zip_country
+from .synthetic import SyntheticDataset, build_bundle, published_source
 
 
 @pytest.fixture
@@ -171,17 +172,15 @@ def test_invalid_settings_are_reported_not_raised(
 def test_download_then_validate_commands(
     project: Path, synthetic_dataset: SyntheticDataset, tmp_path: Path
 ) -> None:
-    """The real command sequence, with the official server replaced by a local one."""
-    config_path = synthetic_dataset.config_path
+    """The real command sequence, with the published archive served by a local server."""
     reference = validate_dataset(synthetic_dataset.config)
+    bundle = build_bundle(synthetic_dataset, tmp_path / "RDD2022.zip", nested=True)
     with FakeServer() as server:
-        for country in synthetic_dataset.config.countries:
-            archive = zip_country(synthetic_dataset, country, tmp_path / f"{country}.zip")
-            name = synthetic_dataset.config.source.archive_name(country)
-            server.files[f"/{name}"] = archive.read_bytes()
-        text = config_path.read_text(encoding="utf-8")
-        original_url = synthetic_dataset.config.source.base_url
-        config_path.write_text(text.replace(original_url, server.url), encoding="utf-8")
+        server.files["/files/38030910"] = bundle.read_bytes()
+        config_path = synthetic_dataset.config_path
+        data = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+        data["source"] = published_source(bundle, f"{server.url}/files/38030910")
+        config_path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
         remove_tree(Path(synthetic_dataset.config.raw_dir))
 
         assert cli.main(["download"]) == 0
@@ -190,4 +189,4 @@ def test_download_then_validate_commands(
     rebuilt = validate_dataset(synthetic_dataset.config)
     assert rebuilt.issues == reference.issues
     assert [r.md5 for r in rebuilt.images] == [r.md5 for r in reference.images]
-    assert (project / "data" / "archives" / "RDD2022_Czech.zip").is_file()
+    assert (project / "data" / "archives" / "RDD2022.zip.verified").is_file()

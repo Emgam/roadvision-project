@@ -7,13 +7,17 @@
 
 name: RDD2022
 
-# Official per-country archives published by the CRDDC'2022 organisers
-# (https://github.com/sekilab/RoadDamageDetector). One zip per sub-dataset.
+# Official permanent record of RDD2022 on figshare (article 21431547), published by the
+# CRDDC'2022 organisers. One archive holds every country. Size and MD5 are the values
+# figshare publishes; the download is verified against them before extraction.
+# (The older per-country Amazon S3 links in the GitHub README now answer HTTP 403.)
 source:
-  base_url: https://bigdatacup.s3.ap-northeast-1.amazonaws.com/2022/CRDDC2022/RDD2022/Country_Specific_Data_CRDDC2022
-  archive_pattern: "RDD2022_{country}.zip"
+  url: https://ndownloader.figshare.com/files/38030910
+  archive_name: RDD2022_released_through_CRDDC2022.zip
+  size_bytes: 13264172619
+  md5: b62bd51d2ffcfaa76c60f234f0cc2bb3
 
-# Unzipped labelled data, never modified by any later step (output of the `download` stage).
+# Labelled part of each country, never modified by any later step (`download` stage).
 raw_dir: data/raw/RDD2022
 
 # Validated per-image and per-object tables consumed by the conversion (`validate` stage).
