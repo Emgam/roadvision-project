@@ -11,7 +11,9 @@ from roadvision.utils.paths import (
     ProjectRootNotFoundError,
     find_project_root,
     remove_tree,
+    rename_with_retry,
     resolve_path,
+    write_text_lf,
 )
 from roadvision.utils.settings import Settings, get_settings
 
@@ -145,3 +147,37 @@ def test_remove_tree_handles_read_only_content(tmp_path: Path) -> None:
 
     assert not (tmp_path / "raw").exists()
     remove_tree(tmp_path / "raw")  # absent folder: no error
+
+
+def test_rename_retries_while_files_are_locked(tmp_path: Path) -> None:
+    """Windows: antivirus or Explorer briefly locks fresh files, renaming fails meanwhile."""
+    calls: list[int] = []
+    waits: list[float] = []
+
+    def flaky_rename(source: Path, target: Path) -> None:
+        calls.append(1)
+        if len(calls) < 3:
+            raise PermissionError("[WinError 5] Access is denied")
+        source.rename(target)
+
+    (tmp_path / "a").mkdir()
+    rename_with_retry(tmp_path / "a", tmp_path / "b", sleep=waits.append, rename=flaky_rename)
+
+    assert (tmp_path / "b").is_dir() and len(calls) == 3
+    assert waits == [0.25, 0.5]
+
+
+def test_rename_gives_up_after_the_last_attempt(tmp_path: Path) -> None:
+    def locked(source: Path, target: Path) -> None:
+        raise PermissionError("[WinError 5] Access is denied")
+
+    with pytest.raises(PermissionError):
+        rename_with_retry(
+            tmp_path / "a", tmp_path / "b", attempts=4, sleep=lambda _: None, rename=locked
+        )
+
+
+def test_generated_text_uses_unix_line_endings(tmp_path: Path) -> None:
+    path = tmp_path / "sub" / "report.md"
+    write_text_lf(path, "line 1\nline 2\n")
+    assert path.read_bytes() == b"line 1\nline 2\n"

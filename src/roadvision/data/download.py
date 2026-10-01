@@ -29,7 +29,7 @@ from pathlib import Path, PurePosixPath
 
 from roadvision.utils.config import DataConfig, SourceConfig
 from roadvision.utils.log import get_logger
-from roadvision.utils.paths import remove_tree
+from roadvision.utils.paths import remove_tree, rename_with_retry, write_text_lf
 
 logger = get_logger(__name__)
 
@@ -206,7 +206,7 @@ def verify_archive(path: Path, expected_size: int | None, expected_md5: str | No
             "Delete it and run the command again.",
             retryable=False,
         )
-    marker.write_text(stamp + "\n", encoding="utf-8")
+    write_text_lf(marker, stamp + "\n")
 
 
 # --------------------------------------------------------------------------- extraction
@@ -282,7 +282,14 @@ def extract_country(
         remove_tree(staging)
         raise
 
-    staging.rename(target)
+    try:
+        rename_with_retry(staging, target)
+    except OSError as exc:
+        raise ExtractionError(
+            f"could not rename {staging.name} to {target.name}: {exc}. Another program "
+            "(antivirus, Explorer, search indexer) is holding files in it. Close Explorer "
+            "windows showing the data folder and run the command again."
+        ) from exc
     return len(plan)
 
 

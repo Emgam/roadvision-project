@@ -14,6 +14,7 @@ from typing import Any
 
 from roadvision.data.validate import IssueCode, ValidationResult
 from roadvision.utils.config import DataConfig
+from roadvision.utils.paths import write_text_lf
 
 IMAGE_COLUMNS = (
     "country",
@@ -101,8 +102,7 @@ def write_csv(path: Path, columns: Sequence[str], rows: Iterable[Sequence[Any]])
 
 
 def write_json(path: Path, payload: Any) -> Path:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    write_text_lf(path, json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
     return path
 
 

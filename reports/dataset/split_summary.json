@@ -1,0 +1,192 @@
+{
+  "settings": {
+    "split": {
+      "seed": 42,
+      "train": 0.8,
+      "val": 0.1,
+      "test": 0.1,
+      "block_size": 10,
+      "near_duplicate_max_distance": 4,
+      "max_group_size": 50
+    },
+    "conversion": {
+      "exclude_image_issues": [
+        "exif_rotated"
+      ],
+      "max_long_side": 1280,
+      "jpeg_quality": 95,
+      "samples_per_country": 4
+    }
+  },
+  "selection": {
+    "images_in_tables": 38385,
+    "images_selected": 38383,
+    "images_excluded": {
+      "excluded:exif_rotated": 2
+    },
+    "objects_kept": 55006,
+    "objects_clipped_to_image": 0,
+    "objects_dropped": {
+      "unknown_label": {
+        "Block crack": 3,
+        "D01": 179,
+        "D0w0": 1,
+        "D11": 45,
+        "D43": 793,
+        "D44": 5057,
+        "D50": 3580,
+        "Repair": 1046
+      },
+      "invalid": {
+        "degenerate_box": 1
+      },
+      "duplicate_box": 1,
+      "image_excluded": 0
+    }
+  },
+  "splits": {
+    "train": {
+      "images": 30678,
+      "image_share": 0.7993,
+      "background_images": 11701,
+      "objects": 43991,
+      "object_share": 0.7997
+    },
+    "val": {
+      "images": 3856,
+      "image_share": 0.1005,
+      "background_images": 1454,
+      "objects": 5500,
+      "object_share": 0.1
+    },
+    "test": {
+      "images": 3849,
+      "image_share": 0.1003,
+      "background_images": 1461,
+      "objects": 5515,
+      "object_share": 0.1003
+    }
+  },
+  "images_by_country": {
+    "China_Drone": {
+      "train": 1921,
+      "val": 240,
+      "test": 240
+    },
+    "China_MotorBike": {
+      "train": 1577,
+      "val": 200,
+      "test": 200
+    },
+    "Czech": {
+      "train": 2250,
+      "val": 290,
+      "test": 289
+    },
+    "India": {
+      "train": 6164,
+      "val": 770,
+      "test": 770
+    },
+    "Japan": {
+      "train": 8400,
+      "val": 1056,
+      "test": 1050
+    },
+    "Norway": {
+      "train": 6521,
+      "val": 820,
+      "test": 820
+    },
+    "United_States": {
+      "train": 3845,
+      "val": 480,
+      "test": 480
+    }
+  },
+  "objects_by_class": {
+    "longitudinal_crack": {
+      "train": 20797,
+      "val": 2604,
+      "test": 2615
+    },
+    "transverse_crack": {
+      "train": 9469,
+      "val": 1179,
+      "test": 1182
+    },
+    "alligator_crack": {
+      "train": 8495,
+      "val": 1059,
+      "test": 1062
+    },
+    "pothole": {
+      "train": 5230,
+      "val": 658,
+      "test": 656
+    }
+  },
+  "grouping": {
+    "groups": 2236,
+    "largest_group": 50,
+    "exact_duplicate_sets": 1,
+    "near_duplicate_pairs": 19622,
+    "near_duplicate_links_merged": 1605,
+    "near_duplicate_links_skipped": 17337,
+    "group_size_histogram": {
+      "1": 2,
+      "2-5": 2,
+      "6-10": 1675,
+      "11-20": 150,
+      "21-50": 407
+    }
+  },
+  "leakage_audit": {
+    "groups_spanning_splits": 0,
+    "identical_images_spanning_splits": 0,
+    "near_duplicate_pairs_spanning_splits": 5754
+  },
+  "sequence_similarity": {
+    "China_Drone": {
+      "neighbouring_ids": 31.49,
+      "distant_ids": 31.71
+    },
+    "China_MotorBike": {
+      "neighbouring_ids": 30.48,
+      "distant_ids": 30.77
+    },
+    "Czech": {
+      "neighbouring_ids": 26.03,
+      "distant_ids": 26.35
+    },
+    "India": {
+      "neighbouring_ids": 25.23,
+      "distant_ids": 25.31
+    },
+    "Japan": {
+      "neighbouring_ids": 28.95,
+      "distant_ids": 28.96
+    },
+    "Norway": {
+      "neighbouring_ids": 25.18,
+      "distant_ids": 25.14
+    },
+    "United_States": {
+      "neighbouring_ids": 30.74,
+      "distant_ids": 30.66
+    }
+  },
+  "resized": {
+    "images": 8161,
+    "by_country": {
+      "Norway": 8161
+    },
+    "sizes": {
+      "Norway": {
+        "3643x2041 -> 1280x717": 2896,
+        "3650x2044 -> 1280x717": 923,
+        "4040x2035 -> 1280x645": 4342
+      }
+    }
+  }
+}

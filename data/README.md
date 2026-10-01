@@ -16,8 +16,12 @@ data/
 │   ├── Japan/train/...
 │   ├── Norway/train/...
 │   └── United_States/train/...
-├── interim/rdd2022/             # `validate` stage: images.csv + objects.csv (Phase 3 input)
-└── processed/rdd2022_yolo/      # Phase 3: YOLO-format dataset
+├── interim/rdd2022/             # `validate` stage: images.csv + objects.csv (conversion input)
+└── processed/rdd2022_yolo/      # `convert` stage: the Ultralytics dataset
+    ├── dataset.yaml             # train/val/test folders + class names (train with this file)
+    ├── manifest.csv             # per image: split, country, group, original/stored size
+    ├── images/{train,val,test}/<stem>.jpg
+    └── labels/{train,val,test}/<stem>.txt
 ```
 
 All paths come from `configs/data.yaml`. The archive cache location is machine-specific
@@ -37,7 +41,8 @@ never released. Our own train/val/test split is made from the labelled images in
 
 The archive is 13.3 GB, plus about 10 GB once extracted. While a country packed as a
 nested zip is being unpacked, that zip is written temporarily (Norway's is about 10 GB),
-so keep about 35 GB free. With
+so keep about 35 GB free. The converted dataset adds about 3-4 GB (Norway is stored at
+1280 px). With
 `dvc config cache.type hardlink,symlink`, DVC's cache links to these files instead of
 copying them. Once `dvc repro` has succeeded you can delete `data/archives/`, but
 re-running the `download` stage will then download everything again.

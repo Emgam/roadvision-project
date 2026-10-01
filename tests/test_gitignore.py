@@ -20,6 +20,9 @@ MUST_BE_IGNORED = [
     "data/raw/RDD2022/Japan/train/annotations/xmls/Japan_000001.xml",
     "data/processed/rdd2022_yolo/labels/train/Japan_000001.txt",
     "data/interim/rdd2022/images.csv",
+    "data/processed/rdd2022_yolo/images/train/Japan_000001.jpg",
+    "data/processed/rdd2022_yolo/labels/train.cache",
+    "data/processed/rdd2022_yolo/dataset.yaml",
     "data/archives/RDD2022_Norway.zip",
     "data/archives/RDD2022_Norway.zip.part",
     "models/pretrained/yolo11n.pt",
@@ -49,6 +52,10 @@ MUST_BE_TRACKED = [
     "reports/data/README.md",
     "reports/data/issues.csv",
     "reports/data/figures/class_distribution.png",
+    "reports/dataset/README.md",
+    "reports/dataset/split_summary.json",
+    "reports/dataset/samples/Japan.jpg",
+    ".dvcignore",
 ]
 
 

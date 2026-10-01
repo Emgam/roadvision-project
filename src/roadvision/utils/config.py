@@ -85,19 +85,60 @@ class ValidationConfig(_StrictModel):
 
 
 class SplitConfig(_StrictModel):
-    """Train/validation/test proportions and the seed that makes the split reproducible."""
+    """Train/validation/test proportions, leakage grouping and the reproducibility seed."""
 
     seed: int = Field(ge=0)
     train: float = Field(gt=0, lt=1)
     val: float = Field(gt=0, lt=1)
     test: float = Field(gt=0, lt=1)
+    block_size: PositiveInt = Field(description="consecutive image IDs kept in one split")
+    near_duplicate_max_distance: int | None = Field(
+        ge=0, le=16, description="dHash bits; None disables near-duplicate grouping"
+    )
+    max_group_size: PositiveInt = Field(description="cap when merging near-duplicates")
 
     @model_validator(mode="after")
-    def _sums_to_one(self) -> Self:
+    def _consistent(self) -> Self:
         total = self.train + self.val + self.test
         if not math.isclose(total, 1.0, abs_tol=1e-6):
             raise ValueError(f"split ratios must sum to 1.0, got {total:.6f}")
+        if self.max_group_size < self.block_size:
+            raise ValueError("max_group_size must be at least block_size")
         return self
+
+    @property
+    def ratios(self) -> dict[str, float]:
+        return {"train": self.train, "val": self.val, "test": self.test}
+
+
+class ConversionConfig(_StrictModel):
+    """How validated data becomes the YOLO dataset."""
+
+    report_dir: Path
+    exclude_image_issues: tuple[str, ...] = Field(
+        description="validation issue codes that exclude an image from the dataset"
+    )
+    max_long_side: PositiveInt | None = Field(
+        description="larger images are downscaled once to this long side; None keeps originals"
+    )
+    jpeg_quality: int = Field(ge=70, le=100)
+    samples_per_country: int = Field(ge=0, le=16)
+
+    @field_validator("exclude_image_issues")
+    @classmethod
+    def _identifiers(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        bad = [code for code in value if not code.replace("_", "").isalnum()]
+        if bad:
+            raise ValueError(f"issue codes look like 'exif_rotated', got {bad}")
+        _require_unique("exclude_image_issues", value)
+        return value
+
+    @field_validator("max_long_side")
+    @classmethod
+    def _multiple_of_32(cls, value: int | None) -> int | None:
+        if value is not None and (value < 64 or value % 32):
+            raise ValueError(f"max_long_side must be a multiple of 32 (>= 64), got {value}")
+        return value
 
 
 class DataConfig(_StrictModel):
@@ -117,6 +158,7 @@ class DataConfig(_StrictModel):
     classes: tuple[ClassSpec, ...] = Field(min_length=1)
     validation: ValidationConfig
     split: SplitConfig
+    conversion: ConversionConfig
 
     @field_validator("countries")
     @classmethod
@@ -153,6 +195,7 @@ class DataConfig(_StrictModel):
             "interim_dir": Path(self.interim_dir),
             "processed_dir": Path(self.processed_dir),
             "reports_dir": Path(self.reports_dir),
+            "conversion.report_dir": Path(self.conversion.report_dir),
         }
         names = list(dirs)
         for i, first in enumerate(names):
@@ -192,12 +235,13 @@ class DataConfig(_StrictModel):
 
     def with_root(self, root: Path) -> DataConfig:
         """Return a copy whose relative paths are anchored at `root`."""
-        return self.model_copy(
-            update={
-                key: resolve_path(getattr(self, key), root)
-                for key in ("raw_dir", "interim_dir", "processed_dir", "reports_dir")
-            }
-        )
+        update: dict[str, object] = {
+            key: resolve_path(getattr(self, key), root)
+            for key in ("raw_dir", "interim_dir", "processed_dir", "reports_dir")
+        }
+        report_dir = resolve_path(self.conversion.report_dir, root)
+        update["conversion"] = self.conversion.model_copy(update={"report_dir": report_dir})
+        return self.model_copy(update=update)
 
 
 def _require_unique(label: str, values: list[str] | tuple[str, ...]) -> None:

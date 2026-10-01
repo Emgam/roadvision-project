@@ -1,9 +1,10 @@
-"""RoadVision dataset preparation: download and validate RDD2022.
+"""RoadVision dataset preparation: download, validate and convert RDD2022.
 
     roadvision-data download [--countries ...] [--force]
-    roadvision-data validate [--countries ...] [--workers N]
+    roadvision-data validate [--countries ...] [--workers N] [--strict]
+    roadvision-data convert  [--workers N]
 
-Both are also DVC pipeline stages (see ``dvc.yaml``), run with ``dvc repro``.
+Each command is also a DVC pipeline stage (see ``dvc.yaml``), run with ``dvc repro``.
 """
 
 from __future__ import annotations
@@ -16,14 +17,17 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
+from roadvision.data.convert import ConversionError, convert_dataset
+from roadvision.data.dataset_report import write_conversion_report
 from roadvision.data.download import DownloadError, ExtractionError, prepare_countries
 from roadvision.data.plots import make_figures
 from roadvision.data.report import render_markdown, write_issues, write_json, write_tables
+from roadvision.data.samples import make_sample_grids
 from roadvision.data.stats import compute_statistics, summarize_validation, valid_boxes
 from roadvision.data.validate import DatasetStructureError, Severity, validate_dataset
 from roadvision.utils.config import ConfigError, DataConfig, load_data_config
 from roadvision.utils.log import get_logger, setup_logging
-from roadvision.utils.paths import ProjectRootNotFoundError, remove_tree
+from roadvision.utils.paths import ProjectRootNotFoundError, remove_tree, write_text_lf
 from roadvision.utils.settings import Settings, get_settings
 
 logger = get_logger("roadvision.data")
@@ -69,7 +73,7 @@ def run_validate(config: DataConfig, settings: Settings, args: argparse.Namespac
     write_json(reports_dir / "dataset_stats.json", stats)
     figures = make_figures(config, stats, valid_boxes(result), reports_dir / "figures")
     markdown = render_markdown(config, summary, stats, figures, reports_dir)
-    (reports_dir / "README.md").write_text(markdown, encoding="utf-8")
+    write_text_lf(reports_dir / "README.md", markdown)
 
     totals = summary["totals"]
     errors = sum(1 for i in result.issues if i.severity is Severity.ERROR)
@@ -84,6 +88,26 @@ def run_validate(config: DataConfig, settings: Settings, args: argparse.Namespac
     if args.strict and errors:
         logger.error("--strict: error-level issues found")
         return 1
+    return 0
+
+
+def run_convert(config: DataConfig, settings: Settings, args: argparse.Namespace) -> int:
+    start = time.perf_counter()
+    result = convert_dataset(config, workers=args.workers or settings.workers)
+    report_dir = Path(config.conversion.report_dir)
+    remove_tree(report_dir)  # stale samples from a previous run must not survive
+    samples = make_sample_grids(config, result.root, result.entries, report_dir / "samples")
+    summary = write_conversion_report(config, result, samples, report_dir)
+
+    splits = summary["splits"]
+    logger.info(
+        f"converted {len(result.entries)} images in {time.perf_counter() - start:.0f}s: "
+        + ", ".join(f"{s} {v['images']} ({v['image_share']:.1%})" for s, v in splits.items())
+        + f". Dataset: {result.root / 'dataset.yaml'}. Report: {report_dir / 'README.md'}"
+    )
+    empty = [s for s, v in splits.items() if v["images"] == 0]
+    if empty:
+        logger.warning(f"empty split(s): {', '.join(empty)}")
     return 0
 
 
@@ -105,6 +129,10 @@ def build_parser() -> argparse.ArgumentParser:
         "--strict", action="store_true", help="exit with code 1 on any error-level issue"
     )
     validate.set_defaults(handler=run_validate)
+
+    convert = sub.add_parser("convert", help="build the YOLO dataset and its split report")
+    convert.add_argument("--workers", type=int, default=0, help="processes (0 = settings)")
+    convert.set_defaults(handler=run_convert)
     return parser
 
 
@@ -120,7 +148,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         config = load_data_config(settings=settings)
         return args.handler(config, settings, args)
-    except (ConfigError, DatasetStructureError, DownloadError, ExtractionError) as exc:
+    except (
+        ConfigError,
+        ConversionError,
+        DatasetStructureError,
+        DownloadError,
+        ExtractionError,
+    ) as exc:
         logger.error(str(exc))
         return 2
 

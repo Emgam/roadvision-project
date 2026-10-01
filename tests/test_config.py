@@ -92,6 +92,13 @@ def test_relative_config_path_is_resolved_from_root_not_cwd(
         (lambda c: c["source"].update(size_bytes=0), "greater than 0"),
         (lambda c: c["layout"].update(images="../outside"), "stay inside"),
         (lambda c: c["validation"].update(analysis_imgsz=[640, 650]), "multiples of 32"),
+        (lambda c: c["split"].update(block_size=0), "greater than 0"),
+        (lambda c: c["split"].update(max_group_size=5), "at least block_size"),
+        (lambda c: c["split"].update(near_duplicate_max_distance=20), "less than or equal to 16"),
+        (lambda c: c["conversion"].update(max_long_side=1000), "multiple of 32"),
+        (lambda c: c["conversion"].update(jpeg_quality=101), "less than or equal to 100"),
+        (lambda c: c["conversion"].update(exclude_image_issues=["exif rotated"]), "issue codes"),
+        (lambda c: c["conversion"].update(report_dir="data/processed/rdd2022_yolo/r"), "contain"),
     ],
     ids=[
         "unknown-key",
@@ -113,6 +120,13 @@ def test_relative_config_path_is_resolved_from_root_not_cwd(
         "zero-size",
         "layout-escapes-folder",
         "imgsz-not-multiple-of-32",
+        "zero-block",
+        "group-smaller-than-block",
+        "near-duplicate-threshold-too-high",
+        "max-long-side-not-multiple-of-32",
+        "jpeg-quality-over-100",
+        "bad-issue-code",
+        "report-inside-dataset",
     ],
 )
 def test_invalid_config_is_rejected(

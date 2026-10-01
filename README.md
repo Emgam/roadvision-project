@@ -25,8 +25,8 @@ No model has been trained yet. Results will appear here only after they have bee
 measured, and each will link to its MLflow run.
 
 - [x] **Phase 1**: repository, Python environment, configuration
-- [ ] **Phase 2**: RDD2022 download, validation and statistics *(delivered, awaiting a run on the real data)*
-- [ ] Phase 3: VOC → YOLO conversion and dataset analysis
+- [x] **Phase 2**: RDD2022 download, validation and statistics ([report](reports/data/README.md))
+- [ ] **Phase 3**: VOC → YOLO conversion, leakage-safe split, annotated samples *(delivered, awaiting a run on the real data)*
 - [ ] Phase 4: YOLO11n baseline + MLflow
 - [ ] Phase 5: YOLO11s and controlled experiments (resolution, augmentation)
 - [ ] Phase 6: evaluation, error analysis, per-country generalisation
@@ -95,16 +95,18 @@ the weight download work on this machine. It says nothing about road-damage perf
 
 ```bash
 dvc config cache.type hardlink,symlink    # once: DVC links files instead of copying ~10 GB
-dvc repro                                 # download -> validate (re-runs only what changed)
+dvc repro                                 # download -> validate -> convert (re-runs only what changed)
 ```
 
 | Stage | Command | Output |
 |---|---|---|
 | `download` | `roadvision-data download` | `data/raw/RDD2022/<country>/train/` from the official figshare archive (size and MD5 verified) |
 | `validate` | `roadvision-data validate` | `data/interim/rdd2022/{images,objects}.csv` + `reports/data/` |
+| `convert` | `roadvision-data convert` | `data/processed/rdd2022_yolo/` (Ultralytics dataset) + `reports/dataset/` |
 
-Both commands also run standalone and accept `--countries` for quick trials. Downloads
-resume after interruptions, and archives are cached in `ROADVISION_ARCHIVE_DIR`.
+Every command also runs standalone; `download` and `validate` accept `--countries` for
+quick trials. Downloads resume after interruptions, and the archive is cached in
+`ROADVISION_ARCHIVE_DIR`.
 
 Validation never modifies data. It records every problem (unreadable or truncated images,
 missing or malformed annotations, unknown labels, degenerate, out-of-bounds, tiny and
@@ -112,6 +114,19 @@ duplicate boxes, size mismatches, duplicate images, count mismatches with the pa
 `reports/data/issues.csv`. It also writes a Markdown report with statistics and figures
 to [`reports/data/README.md`](reports/data/README.md). Outputs are deterministic, so
 re-running on the same data produces identical files.
+
+Conversion turns the validated data into an Ultralytics dataset
+(`data/processed/rdd2022_yolo/dataset.yaml`) with these rules:
+- **Boxes:** VOC boxes are clipped to the image and normalised as continuous pixel edges.
+  Objects with other labels (D43, D44, D50, Repair, ...), invalid geometry or duplicates
+  are dropped.
+- **Images:** EXIF-rotated images are excluded. Images larger than 1280 px (Norway) are
+  downscaled once; the labels don't change.
+- **Split:** 80/10/10, balanced per country and per class. Consecutive image IDs,
+  identical images and near-duplicates always stay in the same split, which is audited
+  in the report.
+- **Samples:** the sample grids in [`reports/dataset/`](reports/dataset/README.md) are
+  drawn from the written YOLO files, which checks the conversion end to end.
 
 ## Configuration
 
@@ -156,9 +171,10 @@ roadvision/
 ├── configs/            # versioned YAML configuration
 ├── data/               # DVC-managed; see data/README.md (nothing here goes to Git)
 ├── models/             # DVC-managed weights; see models/README.md
-├── reports/data/       # generated dataset report, statistics and figures (committed)
+├── reports/data/       # validation report, statistics and figures (committed)
+├── reports/dataset/    # split report and annotated samples (committed)
 ├── src/roadvision/     # Python package (import roadvision)
-│   ├── data/           # download, validation, statistics, VOC→YOLO       (Phases 2-3)
+│   ├── data/           # download, validation, statistics, VOC→YOLO, split (Phases 2-3)
 │   ├── training/       # training + MLflow tracking                        (Phases 4-5)
 │   ├── models/         # evaluation, ONNX export, benchmarks               (Phases 6-7)
 │   └── utils/          # paths, settings, config, logging, env diagnostic  (Phase 1)

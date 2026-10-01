@@ -1,4 +1,5 @@
-# DVC pipeline. Run everything with `dvc repro`, or one stage with `dvc repro validate`.
+# DVC pipeline: download -> validate -> convert.
+# Run everything with `dvc repro`, or up to one stage with e.g. `dvc repro validate`.
 # Paths mirror configs/data.yaml (tests/test_dvc_pipeline.py keeps them in sync).
 # Stages are re-run only when a listed dependency or parameter changes.
 
@@ -39,4 +40,29 @@ stages:
     outs:
       - data/interim/rdd2022
       - reports/data:
+          cache: false
+
+  convert:
+    # Validated tables + raw images -> YOLO dataset (train/val/test) + committed report.
+    cmd: python -m roadvision.data.cli convert
+    deps:
+      - data/raw/RDD2022
+      - data/interim/rdd2022
+      - src/roadvision/data/convert.py
+      - src/roadvision/data/split.py
+      - src/roadvision/data/yolo.py
+      - src/roadvision/data/samples.py
+      - src/roadvision/data/dataset_report.py
+      - src/roadvision/data/plots.py
+      - src/roadvision/data/report.py
+      - src/roadvision/data/validate.py
+    params:
+      - configs/data.yaml:
+          - classes
+          - countries
+          - split
+          - conversion
+    outs:
+      - data/processed/rdd2022_yolo
+      - reports/dataset:
           cache: false

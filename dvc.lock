@@ -5,8 +5,8 @@ stages:
     deps:
     - path: src/roadvision/data/download.py
       hash: md5
-      md5: be568007596570826f2fb029acc54b3f
-      size: 15432
+      md5: 0a0c897befc6bc31b99a70be8b941af6
+      size: 15808
     params:
       configs/data.yaml:
         countries:
@@ -49,8 +49,8 @@ stages:
       size: 8046
     - path: src/roadvision/data/report.py
       hash: md5
-      md5: 12ad6ffbd855b46c896bee51afb87ecf
-      size: 10470
+      md5: 7caca3c5c3f517574f7d580b709381ad
+      size: 10454
     - path: src/roadvision/data/stats.py
       hash: md5
       md5: a677c9bbf4138000aecc6063d7d57368
@@ -112,6 +112,104 @@ stages:
       nfiles: 2
     - path: reports/data
       hash: md5
-      md5: 56e75253f79b770607a46029e6c53b6c.dir
-      size: 1158484
+      md5: 4d179c8c773b2dac4bb29387cbf853a4.dir
+      size: 1157384
       nfiles: 8
+  convert:
+    cmd: python -m roadvision.data.cli convert
+    deps:
+    - path: data/interim/rdd2022
+      hash: md5
+      md5: d1a6ac9d0760c74326a692e831444e2a.dir
+      size: 12320795
+      nfiles: 2
+    - path: data/raw/RDD2022
+      hash: md5
+      md5: bf29f876b122acefb4c98493261ae14c.dir
+      size: 11095155101
+      nfiles: 76770
+    - path: src/roadvision/data/convert.py
+      hash: md5
+      md5: 6fd5821104cb42d2892b15c6509ca417
+      size: 15279
+    - path: src/roadvision/data/dataset_report.py
+      hash: md5
+      md5: e0413df657d569f77c6d03577978a270
+      size: 11242
+    - path: src/roadvision/data/plots.py
+      hash: md5
+      md5: 82f9c2882f8e0f2d84933e0be2522368
+      size: 8046
+    - path: src/roadvision/data/report.py
+      hash: md5
+      md5: 7caca3c5c3f517574f7d580b709381ad
+      size: 10454
+    - path: src/roadvision/data/samples.py
+      hash: md5
+      md5: 2f2286744f6b557d80667b65403f1db0
+      size: 6435
+    - path: src/roadvision/data/split.py
+      hash: md5
+      md5: b5781ee47441b252affa6618c8219feb
+      size: 11958
+    - path: src/roadvision/data/validate.py
+      hash: md5
+      md5: 472f040a9e65c2af8fe2228eca453723
+      size: 20276
+    - path: src/roadvision/data/yolo.py
+      hash: md5
+      md5: 94cdd6f10ecbc39deb9b95f3b10f9407
+      size: 3872
+    params:
+      configs/data.yaml:
+        classes:
+        - id: 0
+          code: D00
+          name: longitudinal_crack
+          display_name: Longitudinal Crack
+        - id: 1
+          code: D10
+          name: transverse_crack
+          display_name: Transverse Crack
+        - id: 2
+          code: D20
+          name: alligator_crack
+          display_name: Alligator Crack
+        - id: 3
+          code: D40
+          name: pothole
+          display_name: Pothole
+        conversion:
+          report_dir: reports/dataset
+          exclude_image_issues:
+          - exif_rotated
+          max_long_side: 1280
+          jpeg_quality: 95
+          samples_per_country: 4
+        countries:
+          China_Drone: 2401
+          China_MotorBike: 1977
+          Czech: 2829
+          India: 7706
+          Japan: 10506
+          Norway: 8161
+          United_States: 4805
+        split:
+          seed: 42
+          train: 0.8
+          val: 0.1
+          test: 0.1
+          block_size: 10
+          near_duplicate_max_distance: 4
+          max_group_size: 50
+    outs:
+    - path: data/processed/rdd2022_yolo
+      hash: md5
+      md5: bba771fe5de501112c44a36d92837ec8.dir
+      size: 4714085641
+      nfiles: 76768
+    - path: reports/dataset
+      hash: md5
+      md5: 1a52d7997d9285b853dbcc2c01684c53.dir
+      size: 1893515
+      nfiles: 10

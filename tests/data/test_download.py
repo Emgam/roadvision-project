@@ -177,6 +177,23 @@ def test_extract_country(synthetic_dataset: SyntheticDataset, tmp_path: Path) ->
             assert copy.read_bytes() == original.read_bytes(), copy
 
 
+def test_locked_staging_folder_gives_a_clear_error(
+    synthetic_dataset: SyntheticDataset, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    archive = zip_country(synthetic_dataset, "Czech", tmp_path / "Czech.zip")
+    out = tmp_path / "raw"
+    out.mkdir()
+
+    def locked(source: object, target: object) -> None:
+        raise PermissionError("[WinError 5] Access is denied")
+
+    monkeypatch.setattr("roadvision.utils.paths.os.rename", locked)
+    monkeypatch.setattr("roadvision.utils.paths.time.sleep", lambda _: None)
+    with pytest.raises(ExtractionError, match="Another program"):
+        extract_country(archive, "Czech", out)
+    assert not (out / "Czech").exists()
+
+
 def test_archive_without_the_country_fails_clearly(tmp_path: Path) -> None:
     archive = tmp_path / "x.zip"
     with zipfile.ZipFile(archive, "w") as zf:

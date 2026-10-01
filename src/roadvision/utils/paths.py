@@ -5,6 +5,8 @@ from __future__ import annotations
 import os
 import shutil
 import stat
+import time
+from collections.abc import Callable
 from pathlib import Path
 
 PROJECT_ROOT_ENV = "ROADVISION_PROJECT_ROOT"
@@ -75,3 +77,40 @@ def remove_tree(path: Path) -> None:
         if not item.is_symlink():
             item.chmod(item.stat().st_mode | stat.S_IWRITE)
     shutil.rmtree(path)
+
+
+def rename_with_retry(
+    source: Path,
+    target: Path,
+    *,
+    attempts: int = 20,
+    delay: float = 0.25,
+    sleep: Callable[[float], None] | None = None,
+    rename: Callable[[Path, Path], object] | None = None,
+) -> None:
+    """Rename `source` to `target`, retrying while another program holds files open.
+
+    On Windows, antivirus scanners, the search indexer and Explorer briefly open freshly
+    written files; renaming their folder then fails with "Access is denied". Waiting a
+    moment and retrying (up to ~30 s in total) is the standard remedy.
+    """
+    sleep = sleep or time.sleep
+    rename = rename or os.rename
+    for attempt in range(1, attempts + 1):
+        try:
+            rename(source, target)
+            return
+        except PermissionError:
+            if attempt == attempts:
+                raise
+            sleep(min(delay * attempt, 3.0))
+
+
+def write_text_lf(path: Path, text: str) -> None:
+    """Write UTF-8 text with Unix line endings on every OS.
+
+    Generated files must be byte-identical on Windows, Linux and Colab, otherwise the
+    same data gets different DVC hashes depending on the machine that produced it.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8", newline="\n")
