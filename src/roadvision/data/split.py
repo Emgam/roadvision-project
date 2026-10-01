@@ -291,21 +291,45 @@ def leakage_audit(
     }
 
 
-def sequence_similarity(items: Sequence[SplitItem]) -> dict[str, dict[str, float]]:
+def combine_pairs(pairs_by_country: Mapping[str, np.ndarray]) -> np.ndarray:
+    """All near-duplicate pairs of all countries, sorted by distance, then indices."""
+    arrays = [pairs for pairs in pairs_by_country.values() if len(pairs)]
+    if not arrays:
+        return np.zeros((0, 3), dtype=np.int64)
+    pairs = np.concatenate(arrays)
+    return pairs[np.lexsort((pairs[:, 1], pairs[:, 0], pairs[:, 2]))]
+
+
+def pairs_by_distance(pairs: np.ndarray, split_of: Sequence[str]) -> dict[str, dict[str, int]]:
+    """For each dHash distance: candidate pairs, and how many of them span two splits."""
+    result: dict[str, dict[str, int]] = {}
+    for distance in sorted({int(d) for d in pairs[:, 2]}):
+        rows = pairs[pairs[:, 2] == distance]
+        spanning = sum(int(split_of[int(i)] != split_of[int(j)]) for i, j, _ in rows)
+        result[str(distance)] = {"pairs": len(rows), "spanning_splits": spanning}
+    return result
+
+
+SEQUENCE_RATIO = 0.8  # neighbours this much closer than distant IDs => capture order
+
+
+def sequence_similarity(items: Sequence[SplitItem]) -> dict[str, dict[str, float | bool]]:
     """Mean dHash distance of neighbouring IDs vs IDs half a country apart.
 
     If neighbours are much closer than distant IDs, the numbering follows the capture
     sequence, which is the justification for grouping consecutive IDs into blocks.
     """
-    result: dict[str, dict[str, float]] = {}
+    result: dict[str, dict[str, float | bool]] = {}
     for country, ordered in _country_orders(items).items():
         if len(ordered) < 4:
             continue
         hashes = hashes_to_array([items[i].dhash for i in ordered])
         neighbours = popcount(hashes[1:] ^ hashes[:-1])
         distant = popcount(hashes ^ np.roll(hashes, len(hashes) // 2))
+        near, far = float(neighbours.mean()), float(distant.mean())
         result[country] = {
-            "neighbouring_ids": round(float(neighbours.mean()), 2),
-            "distant_ids": round(float(distant.mean()), 2),
+            "neighbouring_ids": round(near, 2),
+            "distant_ids": round(far, 2),
+            "follows_capture_order": near < SEQUENCE_RATIO * far,
         }
     return result

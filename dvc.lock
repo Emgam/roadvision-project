@@ -130,12 +130,12 @@ stages:
       nfiles: 76770
     - path: src/roadvision/data/convert.py
       hash: md5
-      md5: 6fd5821104cb42d2892b15c6509ca417
-      size: 15279
+      md5: 6b23666fa6b2e26f0ea98a05982f3b8f
+      size: 15699
     - path: src/roadvision/data/dataset_report.py
       hash: md5
-      md5: e0413df657d569f77c6d03577978a270
-      size: 11242
+      md5: b24d46ec744a74515e4f11af564012a2
+      size: 13031
     - path: src/roadvision/data/plots.py
       hash: md5
       md5: 82f9c2882f8e0f2d84933e0be2522368
@@ -146,12 +146,12 @@ stages:
       size: 10454
     - path: src/roadvision/data/samples.py
       hash: md5
-      md5: 2f2286744f6b557d80667b65403f1db0
-      size: 6435
+      md5: ed0b51346520cf391cca4612204493af
+      size: 10096
     - path: src/roadvision/data/split.py
       hash: md5
-      md5: b5781ee47441b252affa6618c8219feb
-      size: 11958
+      md5: cd4c18adde0619c66581d2130de3596f
+      size: 13090
     - path: src/roadvision/data/validate.py
       hash: md5
       md5: 472f040a9e65c2af8fe2228eca453723
@@ -199,17 +199,17 @@ stages:
           train: 0.8
           val: 0.1
           test: 0.1
-          block_size: 10
+          block_size: 1
           near_duplicate_max_distance: 4
-          max_group_size: 50
+          max_group_size: 100
     outs:
     - path: data/processed/rdd2022_yolo
       hash: md5
-      md5: bba771fe5de501112c44a36d92837ec8.dir
-      size: 4714085641
+      md5: 6954f37817b7884f8f1a65efdd397b0e.dir
+      size: 4714085758
       nfiles: 76768
     - path: reports/dataset
       hash: md5
-      md5: 1a52d7997d9285b853dbcc2c01684c53.dir
-      size: 1893515
-      nfiles: 10
+      md5: b3a90ab358af90837e9aa55291af6712.dir
+      size: 2107192
+      nfiles: 11

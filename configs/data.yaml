@@ -82,7 +82,9 @@ validation:
 
 # Reproducible, leakage-safe split of the labelled images (`convert` stage).
 # Images are grouped first, and a group never spans two splits:
-#   - blocks of `block_size` consecutive image IDs per country (dashcam sequences);
+#   - blocks of `block_size` consecutive image IDs per country (for datasets numbered in
+#     capture order). RDD2022 is not: in reports/dataset, neighbouring IDs are no more
+#     similar than distant ones, so blocks are disabled (1);
 #   - byte-identical images;
 #   - near-duplicates whose 64-bit dHash differs by <= near_duplicate_max_distance bits
 #     (null disables), merged closest-first while a group stays <= max_group_size images.
@@ -93,9 +95,9 @@ split:
   train: 0.8
   val: 0.1
   test: 0.1
-  block_size: 10
+  block_size: 1
   near_duplicate_max_distance: 4
-  max_group_size: 50
+  max_group_size: 100
 
 # How validated data becomes the YOLO dataset (`convert` stage).
 conversion:

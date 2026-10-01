@@ -25,6 +25,7 @@ from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import numpy as np
 import yaml
 from PIL import Image
 
@@ -34,7 +35,9 @@ from roadvision.data.split import (
     SplitItem,
     assign_splits,
     build_groups,
+    combine_pairs,
     leakage_audit,
+    pairs_by_distance,
     sequence_similarity,
 )
 from roadvision.data.validate import IssueCode
@@ -283,7 +286,9 @@ class ConversionResult:
     selection: Selection
     grouping: GroupingStats
     audit: dict[str, int]
-    sequence: dict[str, dict[str, float]]
+    sequence: dict[str, dict[str, float | bool]]
+    near_duplicates: np.ndarray  # (k, 3): entry index i, entry index j, dHash distance
+    near_duplicates_by_distance: dict[str, dict[str, int]]
 
 
 def _class_counts(boxes: Sequence[YoloBox], num_classes: int) -> tuple[int, ...]:
@@ -423,6 +428,7 @@ def convert_dataset(config: DataConfig, workers: int = 1) -> ConversionResult:
 
     write_dataset_yaml(root / "dataset.yaml", config)
     write_manifest(root / "manifest.csv", entries)
+    near_duplicates = combine_pairs(pairs)  # entries follow the order of `items`
     return ConversionResult(
         root=root,
         entries=entries,
@@ -430,4 +436,6 @@ def convert_dataset(config: DataConfig, workers: int = 1) -> ConversionResult:
         grouping=grouping,
         audit=audit,
         sequence=sequence_similarity(items),
+        near_duplicates=near_duplicates,
+        near_duplicates_by_distance=pairs_by_distance(near_duplicates, split_of),
     )

@@ -97,6 +97,7 @@ def summarize(config: DataConfig, result: ConversionResult) -> dict[str, Any]:
         "objects_by_class": objects_by_class,
         "grouping": asdict(result.grouping),
         "leakage_audit": result.audit,
+        "near_duplicates_by_distance": result.near_duplicates_by_distance,
         "sequence_similarity": result.sequence,
         "resized": {
             "images": sum(resized.values()),
@@ -130,7 +131,11 @@ def _count_with_share(counts: dict[str, int]) -> list[str]:
 
 
 def render_markdown(
-    config: DataConfig, summary: dict[str, Any], samples: Sequence[Path], report_dir: Path
+    config: DataConfig,
+    summary: dict[str, Any],
+    samples: Sequence[Path],
+    report_dir: Path,
+    near_duplicate_sheet: Path | None = None,
 ) -> str:
     split_cfg = summary["settings"]["split"]
     conv_cfg = summary["settings"]["conversion"]
@@ -221,12 +226,16 @@ def render_markdown(
 
     grouping = summary["grouping"]
     audit = summary["leakage_audit"]
+    block_size = split_cfg["block_size"]
+    blocks = (
+        f"blocks of {block_size} consecutive IDs" if block_size > 1 else "no ID blocks (disabled)"
+    )
     out += [
         "## Leakage safeguards",
         "",
         f"Images were joined into {grouping['groups']:,} groups (largest: "
-        f"{grouping['largest_group']} images) that never span two splits: blocks of "
-        f"{split_cfg['block_size']} consecutive IDs, {grouping['exact_duplicate_sets']} set(s) "
+        f"{grouping['largest_group']} images) that never span two splits: {blocks}, "
+        f"{grouping['exact_duplicate_sets']} set(s) "
         f"of byte-identical images, and {grouping['near_duplicate_links_merged']:,} "
         f"near-duplicate links out of {grouping['near_duplicate_pairs']:,} candidate pairs "
         f"({grouping['near_duplicate_links_skipped']:,} not merged because the group would "
@@ -238,18 +247,50 @@ def render_markdown(
         ["audit (0 = no leakage)", "count"],
         [[k.replace("_", " "), v] for k, v in audit.items()],
     )
-    if summary["sequence_similarity"]:
+    by_distance = summary["near_duplicates_by_distance"]
+    if by_distance:
+        out += ["Near-duplicate candidates by dHash distance (bits of 64):", ""]
+        out += _table(
+            ["distance", "candidate pairs", "spanning splits"],
+            [[d, v["pairs"], v["spanning_splits"]] for d, v in by_distance.items()],
+        )
+    if near_duplicate_sheet is not None:
         out += [
-            "Mean dHash distance (bits of 64) between neighbouring IDs and IDs half a country "
-            "apart. Much closer neighbours mean the numbering follows the capture sequence, "
-            "which is why consecutive IDs are grouped:",
+            "Example pairs: the closest pairs still spanning two splits, then the most distant "
+            "pairs the threshold accepts. They should look like the same scene; if the "
+            "borderline pairs do not, lower `split.near_duplicate_max_distance`.",
+            "",
+            f"![near duplicates]({near_duplicate_sheet.relative_to(report_dir).as_posix()})",
+            "",
+        ]
+
+    sequence = summary["sequence_similarity"]
+    if sequence:
+        ordered = [c for c, v in sequence.items() if v["follows_capture_order"]]
+        verdict = (
+            f"Neighbouring IDs are much closer for {', '.join(ordered)}: there the numbering "
+            "follows the capture sequence, and grouping consecutive IDs protects against "
+            "leakage."
+            if ordered
+            else "Neighbouring IDs are no closer than distant ones in any country: the "
+            "numbering does not follow the capture sequence, so near-duplicates can only be "
+            "found by image content, not by ID."
+        )
+        out += [
+            "Mean dHash distance (bits of 64) between neighbouring image IDs and IDs half a "
+            f"country apart. {verdict}",
             "",
         ]
         out += _table(
-            ["country", "neighbouring IDs", "distant IDs"],
+            ["country", "neighbouring IDs", "distant IDs", "capture order"],
             [
-                [c, f"{v['neighbouring_ids']:.1f}", f"{v['distant_ids']:.1f}"]
-                for c, v in summary["sequence_similarity"].items()
+                [
+                    c,
+                    f"{v['neighbouring_ids']:.1f}",
+                    f"{v['distant_ids']:.1f}",
+                    "yes" if v["follows_capture_order"] else "no",
+                ]
+                for c, v in sequence.items()
             ],
         )
 
@@ -287,7 +328,11 @@ def render_markdown(
 
 
 def write_conversion_report(
-    config: DataConfig, result: ConversionResult, samples: Sequence[Path], report_dir: Path
+    config: DataConfig,
+    result: ConversionResult,
+    samples: Sequence[Path],
+    report_dir: Path,
+    near_duplicate_sheet: Path | None = None,
 ) -> dict[str, Any]:
     summary = summarize(config, result)
     report_dir.mkdir(parents=True, exist_ok=True)
@@ -297,5 +342,6 @@ def write_conversion_report(
         ("country", "stem", "reason"),
         sorted(result.selection.excluded),
     )
-    write_text_lf(report_dir / "README.md", render_markdown(config, summary, samples, report_dir))
+    markdown = render_markdown(config, summary, samples, report_dir, near_duplicate_sheet)
+    write_text_lf(report_dir / "README.md", markdown)
     return summary

@@ -14,10 +14,12 @@ from roadvision.data.split import (
     UnionFind,
     assign_splits,
     build_groups,
+    combine_pairs,
     hashes_to_array,
     id_order,
     leakage_audit,
     near_duplicate_pairs,
+    pairs_by_distance,
     popcount,
     popcount_lut,
     sequence_similarity,
@@ -204,3 +206,55 @@ def test_sequence_similarity_detects_capture_order() -> None:
         items.append(SplitItem("Japan", f"Japan_{i:06d}", f"m{i}", f"{value:016x}", (0, 0, 0, 0)))
     result = sequence_similarity(items)["Japan"]
     assert result["neighbouring_ids"] <= 1.0 < 10 < result["distant_ids"]
+    assert result["follows_capture_order"] is True
+
+
+def test_shuffled_ids_are_detected_as_not_in_capture_order() -> None:
+    rng = random.Random(6)
+    value, frames = rng.getrandbits(64), []
+    for _ in range(200):
+        value ^= 1 << rng.randrange(64)
+        frames.append(value)
+    ids = list(range(200))
+    rng.shuffle(ids)  # like RDD2022: IDs unrelated to the capture sequence
+    items = [
+        SplitItem("Japan", f"Japan_{ids[k]:06d}", f"m{k}", f"{frames[k]:016x}", (0, 0, 0, 0))
+        for k in range(200)
+    ]
+    assert sequence_similarity(items)["Japan"]["follows_capture_order"] is False
+
+
+def test_pairs_are_combined_and_counted_by_distance() -> None:
+    pairs = {
+        "Japan": np.array([[0, 1, 2], [2, 3, 0]], dtype=np.int64),
+        "Norway": np.array([[4, 5, 2]], dtype=np.int64),
+    }
+    combined = combine_pairs(pairs)
+    assert combined.tolist() == [[2, 3, 0], [0, 1, 2], [4, 5, 2]]
+    split_of = ["train", "val", "test", "test", "train", "train"]
+    assert pairs_by_distance(combined, split_of) == {
+        "0": {"pairs": 1, "spanning_splits": 0},
+        "2": {"pairs": 2, "spanning_splits": 1},
+    }
+    assert combine_pairs({}).shape == (0, 3)
+
+
+def test_content_grouping_keeps_shuffled_sequences_together() -> None:
+    """The RDD2022 situation: near-identical frames with unrelated IDs end up together."""
+    rng = random.Random(8)
+    items = []
+    ids = list(range(300))
+    rng.shuffle(ids)
+    for k in range(300):
+        if k % 6 == 0:  # a new road segment every 6 frames
+            value = rng.getrandbits(64)
+        else:
+            value ^= 1 << rng.randrange(64)
+        items.append(
+            SplitItem("Japan", f"Japan_{ids[k]:06d}", f"m{k}", f"{value:016x}", (1, 0, 0, 0))
+        )
+    group_of, _, pairs = build_groups(items, 1, 4, 100)
+    split_of = assign_splits(items, group_of, RATIOS, 42, ["Japan"], 4)
+    assert (
+        leakage_audit(items, split_of, group_of, pairs)["near_duplicate_pairs_spanning_splits"] == 0
+    )

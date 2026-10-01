@@ -11,6 +11,7 @@ import math
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
+import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 from roadvision.data.convert import DatasetEntry
@@ -158,3 +159,96 @@ def make_sample_grids(
         grid.save(path, "JPEG", quality=85)
         paths.append(path)
     return paths
+
+
+# --------------------------------------------------------------------------- near-duplicates
+PAIR_TILE = (384, 256)
+PAIR_CAPTION = 22
+
+
+def select_near_duplicate_examples(
+    pairs: np.ndarray, entries: Sequence[DatasetEntry], count: int, seed: int
+) -> list[tuple[DatasetEntry, DatasetEntry, int]]:
+    """Pairs worth looking at: first the closest pairs that still span two splits (the
+    remaining leakage), then the most distant pairs the threshold accepts (are they
+    really near-identical, or is the threshold too loose?)."""
+
+    def key(row: np.ndarray) -> tuple[int, str]:
+        a, b = entries[int(row[0])], entries[int(row[1])]
+        return int(row[2]), stable_key(seed, a.stem + b.stem)
+
+    rows = list(pairs)
+    spanning = sorted(
+        (r for r in rows if entries[int(r[0])].split != entries[int(r[1])].split), key=key
+    )
+    chosen = spanning[: count // 2]
+    taken = {(int(r[0]), int(r[1])) for r in chosen}
+    borderline = sorted(
+        (r for r in rows if (int(r[0]), int(r[1])) not in taken),
+        key=lambda r: (-key(r)[0], key(r)[1]),
+    )
+    chosen += borderline[: count - len(chosen)]
+    return [(entries[int(r[0])], entries[int(r[1])], int(r[2])) for r in chosen]
+
+
+def _fit(path: Path, size: tuple[int, int]) -> Image.Image:
+    cell = Image.new("RGB", size, TILE_BACKGROUND)
+    with Image.open(path) as source:
+        scale = min(size[0] / source.width, size[1] / source.height)
+        fitted = source.convert("RGB").resize(
+            (max(1, round(source.width * scale)), max(1, round(source.height * scale))),
+            Image.Resampling.LANCZOS,
+        )
+    cell.paste(fitted, ((size[0] - fitted.width) // 2, (size[1] - fitted.height) // 2))
+    return cell
+
+
+def render_near_duplicates(
+    examples: Sequence[tuple[DatasetEntry, DatasetEntry, int]], root: Path
+) -> Image.Image:
+    """One row per pair: both images side by side, captioned with names, splits, distance."""
+    tile_w, tile_h = PAIR_TILE
+    row_h = tile_h + PAIR_CAPTION + GAP
+    width = 2 * tile_w + 3 * GAP
+    height = HEADER + len(examples) * row_h + GAP
+    sheet = Image.new("RGB", (width, height), SURFACE)
+    draw = ImageDraw.Draw(sheet)
+    draw.text((GAP, 8), "Near-duplicate candidates", fill=TEXT, font=_font(20))
+    draw.text(
+        (GAP, 34),
+        "dHash distance in bits of 64 (0 = same image structure). Red caption: pair in two splits",
+        fill=TEXT_SECONDARY,
+        font=_font(13),
+    )
+    for row, (a, b, distance) in enumerate(examples):
+        y = HEADER + GAP + row * row_h
+        for column, entry in enumerate((a, b)):
+            sheet.paste(_fit(root / entry.image, PAIR_TILE), (GAP + column * (tile_w + GAP), y))
+        spans = a.split != b.split
+        caption = f"{a.stem} ({a.split})  vs  {b.stem} ({b.split})  |  {distance} bits" + (
+            "  |  SPANS SPLITS" if spans else "  |  same group"
+        )
+        draw.text(
+            (GAP, y + tile_h + 4),
+            caption,
+            fill="#c0392b" if spans else TEXT_SECONDARY,
+            font=_font(13),
+        )
+    return sheet
+
+
+def make_near_duplicate_sheet(
+    config: DataConfig,
+    root: Path,
+    entries: Sequence[DatasetEntry],
+    pairs: np.ndarray,
+    out_path: Path,
+    count: int = 6,
+) -> Path | None:
+    """Write the near-duplicate example sheet; None when there are no candidate pairs."""
+    examples = select_near_duplicate_examples(pairs, entries, count, config.split.seed)
+    if not examples:
+        return None
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    render_near_duplicates(examples, root).save(out_path, "JPEG", quality=85)
+    return out_path

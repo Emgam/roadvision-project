@@ -93,7 +93,7 @@ def test_relative_config_path_is_resolved_from_root_not_cwd(
         (lambda c: c["layout"].update(images="../outside"), "stay inside"),
         (lambda c: c["validation"].update(analysis_imgsz=[640, 650]), "multiples of 32"),
         (lambda c: c["split"].update(block_size=0), "greater than 0"),
-        (lambda c: c["split"].update(max_group_size=5), "at least block_size"),
+        (lambda c: c["split"].update(block_size=10, max_group_size=5), "at least block_size"),
         (lambda c: c["split"].update(near_duplicate_max_distance=20), "less than or equal to 16"),
         (lambda c: c["conversion"].update(max_long_side=1000), "multiple of 32"),
         (lambda c: c["conversion"].update(jpeg_quality=101), "less than or equal to 100"),

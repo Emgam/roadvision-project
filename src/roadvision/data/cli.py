@@ -22,7 +22,7 @@ from roadvision.data.dataset_report import write_conversion_report
 from roadvision.data.download import DownloadError, ExtractionError, prepare_countries
 from roadvision.data.plots import make_figures
 from roadvision.data.report import render_markdown, write_issues, write_json, write_tables
-from roadvision.data.samples import make_sample_grids
+from roadvision.data.samples import make_near_duplicate_sheet, make_sample_grids
 from roadvision.data.stats import compute_statistics, summarize_validation, valid_boxes
 from roadvision.data.validate import DatasetStructureError, Severity, validate_dataset
 from roadvision.utils.config import ConfigError, DataConfig, load_data_config
@@ -97,7 +97,14 @@ def run_convert(config: DataConfig, settings: Settings, args: argparse.Namespace
     report_dir = Path(config.conversion.report_dir)
     remove_tree(report_dir)  # stale samples from a previous run must not survive
     samples = make_sample_grids(config, result.root, result.entries, report_dir / "samples")
-    summary = write_conversion_report(config, result, samples, report_dir)
+    sheet = make_near_duplicate_sheet(
+        config,
+        result.root,
+        result.entries,
+        result.near_duplicates,
+        report_dir / "near_duplicates.jpg",
+    )
+    summary = write_conversion_report(config, result, samples, report_dir, sheet)
 
     splits = summary["splits"]
     logger.info(

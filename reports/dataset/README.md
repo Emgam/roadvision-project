@@ -8,9 +8,9 @@
 |---|---|
 | split ratios (train / val / test) | 80% / 10% / 10% |
 | seed | 42 |
-| block of consecutive image IDs | 10 |
+| block of consecutive image IDs | 1 |
 | near-duplicate threshold (dHash bits) | 4 |
-| max group size | 50 |
+| max group size | 100 |
 | excluded image issues | exif_rotated |
 | max long side (px) | 1280 |
 
@@ -42,60 +42,75 @@ Every excluded image is listed in [`excluded_images.csv`](excluded_images.csv).
 
 | split | images | share | background images | objects | share |
 |---|---|---|---|---|---|
-| train | 30,678 | 79.9% | 11,701 | 43,991 | 80.0% |
-| val | 3,856 | 10.1% | 1,454 | 5,500 | 10.0% |
-| test | 3,849 | 10.0% | 1,461 | 5,515 | 10.0% |
+| train | 30,702 | 80.0% | 11,719 | 43,999 | 80.0% |
+| val | 3,841 | 10.0% | 1,464 | 5,499 | 10.0% |
+| test | 3,840 | 10.0% | 1,433 | 5,508 | 10.0% |
 
 Images per country:
 
 | country | train | val | test | total |
 |---|---|---|---|---|
 | China_Drone | 1,921 (80.0%) | 240 (10.0%) | 240 (10.0%) | 2,401 |
-| China_MotorBike | 1,577 (79.8%) | 200 (10.1%) | 200 (10.1%) | 1,977 |
-| Czech | 2,250 (79.5%) | 290 (10.3%) | 289 (10.2%) | 2,829 |
-| India | 6,164 (80.0%) | 770 (10.0%) | 770 (10.0%) | 7,704 |
-| Japan | 8,400 (80.0%) | 1,056 (10.1%) | 1,050 (10.0%) | 10,506 |
-| Norway | 6,521 (79.9%) | 820 (10.0%) | 820 (10.0%) | 8,161 |
-| United_States | 3,845 (80.0%) | 480 (10.0%) | 480 (10.0%) | 4,805 |
+| China_MotorBike | 1,581 (80.0%) | 198 (10.0%) | 198 (10.0%) | 1,977 |
+| Czech | 2,263 (80.0%) | 283 (10.0%) | 283 (10.0%) | 2,829 |
+| India | 6,162 (80.0%) | 771 (10.0%) | 771 (10.0%) | 7,704 |
+| Japan | 8,403 (80.0%) | 1,052 (10.0%) | 1,051 (10.0%) | 10,506 |
+| Norway | 6,529 (80.0%) | 816 (10.0%) | 816 (10.0%) | 8,161 |
+| United_States | 3,843 (80.0%) | 481 (10.0%) | 481 (10.0%) | 4,805 |
 
 Objects per class:
 
 | class | train | val | test | total |
 |---|---|---|---|---|
-| D00 Longitudinal Crack | 20,797 (79.9%) | 2,604 (10.0%) | 2,615 (10.1%) | 26,016 |
-| D10 Transverse Crack | 9,469 (80.0%) | 1,179 (10.0%) | 1,182 (10.0%) | 11,830 |
-| D20 Alligator Crack | 8,495 (80.0%) | 1,059 (10.0%) | 1,062 (10.0%) | 10,616 |
-| D40 Pothole | 5,230 (79.9%) | 658 (10.1%) | 656 (10.0%) | 6,544 |
+| D00 Longitudinal Crack | 20,809 (80.0%) | 2,600 (10.0%) | 2,607 (10.0%) | 26,016 |
+| D10 Transverse Crack | 9,463 (80.0%) | 1,183 (10.0%) | 1,184 (10.0%) | 11,830 |
+| D20 Alligator Crack | 8,491 (80.0%) | 1,062 (10.0%) | 1,063 (10.0%) | 10,616 |
+| D40 Pothole | 5,236 (80.0%) | 654 (10.0%) | 654 (10.0%) | 6,544 |
 
 ## Leakage safeguards
 
-Images were joined into 2,236 groups (largest: 50 images) that never span two splits: blocks of 10 consecutive IDs, 1 set(s) of byte-identical images, and 1,605 near-duplicate links out of 19,622 candidate pairs (17,337 not merged because the group would exceed 50 images).
+Images were joined into 34,069 groups (largest: 100 images) that never span two splits: no ID blocks (disabled), 1 set(s) of byte-identical images, and 4,313 near-duplicate links out of 19,622 candidate pairs (6,239 not merged because the group would exceed 100 images).
 
 | group size | groups |
 |---|---|
-| 1 | 2 |
-| 2-5 | 2 |
-| 6-10 | 1,675 |
-| 11-20 | 150 |
-| 21-50 | 407 |
+| 1 | 33,022 |
+| 2-5 | 922 |
+| 6-10 | 64 |
+| 11-20 | 22 |
+| 21-50 | 20 |
+| >50 | 19 |
 
 | audit (0 = no leakage) | count |
 |---|---|
 | groups spanning splits | 0 |
 | identical images spanning splits | 0 |
-| near duplicate pairs spanning splits | 5,754 |
+| near duplicate pairs spanning splits | 2,006 |
 
-Mean dHash distance (bits of 64) between neighbouring IDs and IDs half a country apart. Much closer neighbours mean the numbering follows the capture sequence, which is why consecutive IDs are grouped:
+Near-duplicate candidates by dHash distance (bits of 64):
 
-| country | neighbouring IDs | distant IDs |
+| distance | candidate pairs | spanning splits |
 |---|---|---|
-| China_Drone | 31.5 | 31.7 |
-| China_MotorBike | 30.5 | 30.8 |
-| Czech | 26.0 | 26.4 |
-| India | 25.2 | 25.3 |
-| Japan | 28.9 | 29.0 |
-| Norway | 25.2 | 25.1 |
-| United_States | 30.7 | 30.7 |
+| 0 | 248 | 0 |
+| 1 | 760 | 0 |
+| 2 | 2,143 | 24 |
+| 3 | 5,150 | 405 |
+| 4 | 11,321 | 1,577 |
+
+Example pairs: the closest pairs still spanning two splits, then the most distant pairs the threshold accepts. They should look like the same scene; if the borderline pairs do not, lower `split.near_duplicate_max_distance`.
+
+![near duplicates](near_duplicates.jpg)
+
+Mean dHash distance (bits of 64) between neighbouring image IDs and IDs half a country apart. Neighbouring IDs are no closer than distant ones in any country: the numbering does not follow the capture sequence, so near-duplicates can only be found by image content, not by ID.
+
+| country | neighbouring IDs | distant IDs | capture order |
+|---|---|---|---|
+| China_Drone | 31.5 | 31.7 | no |
+| China_MotorBike | 30.5 | 30.8 | no |
+| Czech | 26.0 | 26.4 | no |
+| India | 25.2 | 25.3 | no |
+| Japan | 28.9 | 29.0 | no |
+| Norway | 25.2 | 25.1 | no |
+| United_States | 30.7 | 30.7 | no |
 
 ## Resized images
 

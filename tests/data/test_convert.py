@@ -6,6 +6,7 @@ import csv
 import json
 from pathlib import Path
 
+import numpy as np
 import pytest
 import yaml
 from PIL import Image
@@ -22,7 +23,9 @@ from roadvision.data.dataset_report import write_conversion_report
 from roadvision.data.report import write_tables
 from roadvision.data.samples import (
     draw_annotations,
+    make_near_duplicate_sheet,
     make_sample_grids,
+    select_near_duplicate_examples,
     select_samples,
     text_color_on,
 )
@@ -296,6 +299,54 @@ def test_sample_grids_are_written_per_country(
         assert grid.size == (2 * 512 + 3 * 8, 64 + 2 * 512 + 3 * 8)  # 4 Czech samples, 2x2
 
 
+def test_near_duplicate_pairs_are_kept_for_inspection(
+    converted: tuple[DataConfig, ConversionResult], tmp_path: Path
+) -> None:
+    config, result = converted
+    entries = result.entries
+    # Czech_000001 and Czech_000010 are byte-identical: a distance-0 candidate pair
+    pairs = [
+        (entries[int(i)].stem, entries[int(j)].stem, int(d)) for i, j, d in result.near_duplicates
+    ]
+    assert ("Czech_000001", "Czech_000010", 0) in pairs
+    assert result.near_duplicates_by_distance["0"]["spanning_splits"] == 0
+
+    examples = select_near_duplicate_examples(result.near_duplicates, entries, 6, seed=42)
+    assert ("Czech_000001", "Czech_000010", 0) in [(a.stem, b.stem, d) for a, b, d in examples]
+    sheet = make_near_duplicate_sheet(
+        config, result.root, entries, result.near_duplicates, tmp_path / "nd.jpg"
+    )
+    assert sheet is not None
+    with Image.open(sheet) as image:
+        assert image.width == 2 * 384 + 3 * 8
+
+
+def test_spanning_pairs_are_shown_first(converted: tuple[DataConfig, ConversionResult]) -> None:
+    _, result = converted
+    entries = result.entries
+    by_stem = {e.stem: k for k, e in enumerate(entries)}
+    train = [k for k, e in enumerate(entries) if e.split == "train"]
+    other = [k for k, e in enumerate(entries) if e.split != "train"]
+    pairs = np.array(  # the leak is closer than the same-group pair
+        [[train[0], other[0], 1], [by_stem["Czech_000001"], by_stem["Czech_000010"], 3]],
+        dtype=np.int64,
+    )
+    examples = select_near_duplicate_examples(pairs, entries, 2, seed=42)
+    assert examples[0][0].split != examples[0][1].split  # the leak is listed first
+    assert [d for _, _, d in examples] == [1, 3]  # then the most distant accepted pair
+
+
+def test_no_candidates_means_no_sheet(
+    converted: tuple[DataConfig, ConversionResult], tmp_path: Path
+) -> None:
+    config, result = converted
+    empty = np.zeros((0, 3), dtype=np.int64)
+    assert (
+        make_near_duplicate_sheet(config, result.root, result.entries, empty, tmp_path / "x.jpg")
+        is None
+    )
+
+
 # --------------------------------------------------------------------------- report
 def test_report_documents_selection_split_and_leakage(
     converted: tuple[DataConfig, ConversionResult], tmp_path: Path
@@ -315,6 +366,8 @@ def test_report_documents_selection_split_and_leakage(
     readme = (report_dir / "README.md").read_text(encoding="utf-8")
     for heading in ("## Selection", "## Split", "## Leakage safeguards", "## Samples"):
         assert heading in readme
+    assert "Near-duplicate candidates by dHash distance" in readme
+    assert "| capture order |" in readme
     assert "![Czech](samples/Czech.jpg)" in readme
     assert "unknown label `D43`" in readme
     excluded = (report_dir / "excluded_images.csv").read_text(encoding="utf-8").splitlines()
@@ -346,6 +399,7 @@ def test_validate_then_convert_commands(project: Path) -> None:
         "README.md",
         "split_summary.json",
         "excluded_images.csv",
+        "near_duplicates.jpg",
         "samples",
     }
     stale = report / "samples" / "Atlantis.jpg"
