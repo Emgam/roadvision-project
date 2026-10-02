@@ -39,10 +39,17 @@ class Settings(BaseSettings):
     archive_dir: Path = Path("data/archives")
     num_workers: int = Field(default=0, ge=0, description="0 = automatic")
 
-    # Standard MLflow variable names (no prefix) so the MLflow CLI and SDK see the same values.
-    mlflow_tracking_uri: str = Field(
-        default="sqlite:///mlflow.db", validation_alias="MLFLOW_TRACKING_URI", min_length=1
-    )
+    # Training outputs: Ultralytics run folders (weights, plots, results.csv).
+    runs_dir: Path = Path("runs")
+    # Local MLflow store: <mlflow_dir>/mlflow.db (SQLite) + <mlflow_dir>/artifacts/.
+    mlflow_dir: Path = Path("mlflow")
+    # Optional copy of the MLflow store kept in sync during training (e.g. Google Drive),
+    # so runs survive Colab disconnects and can be opened on another machine.
+    mlflow_mirror: Path | None = None
+
+    # Standard MLflow variable names (no prefix). MLFLOW_TRACKING_URI is only needed for a
+    # remote MLflow server (http/https); local runs use `mlflow_dir`.
+    mlflow_tracking_uri: str | None = Field(default=None, validation_alias="MLFLOW_TRACKING_URI")
     mlflow_experiment_name: str = Field(
         default="roadvision", validation_alias="MLFLOW_EXPERIMENT_NAME", min_length=1
     )
@@ -66,6 +73,26 @@ class Settings(BaseSettings):
     def data_config_path(self) -> Path:
         """Absolute path of the dataset configuration file."""
         return resolve_path(self.data_config, self.project_root)
+
+    @property
+    def runs_path(self) -> Path:
+        return resolve_path(self.runs_dir.expanduser(), self.project_root)
+
+    @property
+    def mlflow_path(self) -> Path:
+        return resolve_path(self.mlflow_dir.expanduser(), self.project_root)
+
+    @property
+    def mlflow_mirror_path(self) -> Path | None:
+        if self.mlflow_mirror is None:
+            return None
+        return resolve_path(self.mlflow_mirror.expanduser(), self.project_root)
+
+    @property
+    def remote_tracking_uri(self) -> str | None:
+        """MLFLOW_TRACKING_URI when it points to an MLflow server, otherwise None."""
+        uri = (self.mlflow_tracking_uri or "").strip()
+        return uri if uri.startswith(("http://", "https://")) else None
 
     @property
     def archive_path(self) -> Path:

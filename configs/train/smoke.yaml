@@ -1,0 +1,50 @@
+# Smoke test: proves training, MLflow logging, checkpointing and evaluation work end to end
+# on a CPU in a few minutes. 64 training and 32 validation images, 1 epoch.
+# Its metrics mean nothing; never report them.
+
+experiment:
+  id: smoke
+  name: smoke_yolo11n
+  description: CPU smoke test of the training pipeline (not a result)
+
+model:
+  weights: yolo11n.pt
+
+data:
+  dataset: data/processed/rdd2022_yolo/dataset.yaml
+  subset:
+    train: 64
+    val: 32
+
+train:
+  epochs: 1
+  patience: 1
+  imgsz: 320
+  batch: 8
+  optimizer: SGD
+  lr0: 0.01
+  lrf: 0.01
+  momentum: 0.937
+  weight_decay: 0.0005
+  warmup_epochs: 0.0
+  cos_lr: false
+  close_mosaic: 0
+  seed: 0
+  deterministic: true
+  amp: false
+
+augmentation:
+  hsv_h: 0.015
+  hsv_s: 0.7
+  hsv_v: 0.4
+  degrees: 0.0
+  translate: 0.1
+  scale: 0.5
+  shear: 0.0
+  perspective: 0.0
+  flipud: 0.0
+  fliplr: 0.5
+  mosaic: 1.0
+  mixup: 0.0
+  copy_paste: 0.0
+  albumentations: default

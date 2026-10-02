@@ -90,6 +90,6 @@ def test_every_data_module_is_a_dependency(pipeline: dict[str, Any]) -> None:
     modules = {
         p.relative_to(ROOT).as_posix()
         for p in (ROOT / "src" / "roadvision" / "data").glob("*.py")
-        if p.name not in {"__init__.py", "cli.py"}
+        if p.name not in {"__init__.py", "cli.py", "package.py"}  # package: on demand, not a stage
     }
     assert modules <= listed, modules - listed

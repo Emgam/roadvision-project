@@ -1,0 +1,53 @@
+# Experiment A: YOLO11n baseline.
+#
+# COCO-pretrained YOLO11n fine-tuned on the RDD2022 split built in Phase 3.
+# Hyperparameters are Ultralytics' documented defaults, except that the optimizer is
+# set explicitly: with `optimizer: auto`, Ultralytics silently ignores lr0/momentum and
+# picks MuSGD or AdamW itself, so the logged values would not be the ones used.
+#
+# Validated by roadvision.training.config.TrainConfig (unknown keys are rejected).
+# Machine choices (device, workers, time budget) are command-line options.
+
+experiment:
+  id: A
+  name: A_yolo11n_baseline
+  description: YOLO11n baseline, COCO-pretrained, imgsz 640, default augmentation
+
+model:
+  weights: yolo11n.pt
+
+data:
+  dataset: data/processed/rdd2022_yolo/dataset.yaml
+
+train:
+  epochs: 100
+  patience: 30            # stop after 30 epochs without validation improvement
+  imgsz: 640
+  batch: 16
+  optimizer: SGD
+  lr0: 0.01
+  lrf: 0.01               # final learning rate = lr0 * lrf
+  momentum: 0.937
+  weight_decay: 0.0005
+  warmup_epochs: 3.0
+  cos_lr: false
+  close_mosaic: 10        # mosaic off for the last 10 epochs
+  seed: 0
+  deterministic: true
+  amp: true
+
+augmentation:             # Ultralytics defaults
+  hsv_h: 0.015
+  hsv_s: 0.7
+  hsv_v: 0.4
+  degrees: 0.0
+  translate: 0.1
+  scale: 0.5
+  shear: 0.0
+  perspective: 0.0
+  flipud: 0.0
+  fliplr: 0.5
+  mosaic: 1.0
+  mixup: 0.0
+  copy_paste: 0.0
+  albumentations: default

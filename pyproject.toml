@@ -47,6 +47,7 @@ dev = [
 [project.scripts]
 roadvision-env = "roadvision.utils.env_check:main"
 roadvision-data = "roadvision.data.cli:main"
+roadvision-train = "roadvision.training.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -77,13 +78,20 @@ known-first-party = ["roadvision"]
 [tool.black]
 line-length = 100
 target-version = ["py311"]
-extend-exclude = "^/(data|models|runs|mlruns|frontend)/"
+extend-exclude = "^/(data|models|runs|mlruns|frontend|notebooks)/"  # notebooks: linted by ruff
 
 # --------------------------------------------------------------------------- tests
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-ra --strict-markers --strict-config"
+addopts = "-ra --strict-markers --strict-config -m 'not slow'"
+markers = [
+    "slow: real YOLO training on CPU with Ultralytics (deselected by default; run with -m slow)",
+]
 xfail_strict = true
+filterwarnings = [
+    # Raised inside MLflow's own code with SQLAlchemy >= 2.1; nothing to fix on our side.
+    "ignore:The ``noload`` loader strategy is deprecated:DeprecationWarning",
+]
 
 [tool.coverage.run]
 source = ["roadvision"]

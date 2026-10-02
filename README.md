@@ -26,8 +26,8 @@ measured, and each will link to its MLflow run.
 
 - [x] **Phase 1**: repository, Python environment, configuration
 - [x] **Phase 2**: RDD2022 download, validation and statistics ([report](reports/data/README.md))
-- [ ] **Phase 3**: VOC → YOLO conversion, leakage-safe split, annotated samples *(delivered, awaiting a run on the real data)*
-- [ ] Phase 4: YOLO11n baseline + MLflow
+- [ ] **Phase 3**: VOC → YOLO conversion, leakage-safe split, annotated samples *(run on the real data; re-run pending for the near-duplicate fix)*
+- [ ] **Phase 4**: YOLO11n baseline + MLflow *(training pipeline delivered and tested; no model trained yet)*
 - [ ] Phase 5: YOLO11s and controlled experiments (resolution, augmentation)
 - [ ] Phase 6: evaluation, error analysis, per-country generalisation
 - [ ] Phase 7: ONNX export and PyTorch vs ONNX Runtime benchmark
@@ -85,6 +85,7 @@ pytest                             # unit tests
 roadvision-env                     # environment diagnostic, exit code 0 = ready
 roadvision-env --smoke             # + one real YOLO11n inference and an MLflow round-trip
 roadvision-env --json > env.json   # machine-readable record of the environment
+pytest -m slow                     # + a real 2-epoch YOLO training on CPU (needs the ml group)
 ```
 
 `--smoke` downloads COCO-pretrained `yolo11n.pt` (about 6 MB) into `models/pretrained/`
@@ -128,6 +129,66 @@ Conversion turns the validated data into an Ultralytics dataset
 - **Samples:** the sample grids in [`reports/dataset/`](reports/dataset/README.md) are
   drawn from the written YOLO files, which checks the conversion end to end.
 
+## Training
+
+Each experiment is one YAML file in `configs/train/`. It holds every setting that can change
+a result: model, dataset, epochs, image size, batch, optimizer, learning rate and
+augmentation. The device and the number of dataloader workers are command-line options,
+because they do not change what is learned.
+
+| File | Experiment |
+|---|---|
+| `yolo11n_baseline.yaml` | **A**: YOLO11n, 640 px, 100 epochs (patience 30), SGD lr0 0.01, Ultralytics' default augmentation |
+| `smoke.yaml` | 64 train / 32 val images, 1 epoch at 320 px. It proves the pipeline works on a CPU in minutes. Its metrics mean nothing. |
+
+```bash
+roadvision-train run --config configs/train/smoke.yaml --device cpu --workers 0   # minutes, on any PC
+roadvision-train run --config configs/train/yolo11n_baseline.yaml --device 0       # needs a GPU
+roadvision-train ui                                                                # MLflow UI on http://127.0.0.1:5000
+```
+
+`run` trains, then evaluates `best.pt` on the validation split. It logs everything to one
+MLflow run in the local store `mlflow/` (SQLite database and artifacts):
+
+- **Parameters:** every value of the experiment file, the config file's SHA-256, the dataset identity (DVC hash, manifest MD5, image counts, classes), the git commit, and the Python, PyTorch and Ultralytics versions.
+- **Per-epoch metrics:** train losses, learning rates, validation precision, recall, F1, mAP50, mAP50-95, and epoch time.
+- **Final metrics (`final/...`):** overall and per-class precision, recall, F1, AP50 and AP50-95; latency (ms/image) and FPS on the training machine; model size, parameters and GFLOPs; training duration; best epoch.
+- **Artifacts:** `best.pt`, the experiment file, `results.csv`, the training plots, the confusion matrix and PR curves, and `metrics.json`.
+
+The test split is not used here. It is kept for the final evaluation (Phase 6).
+
+Running the same command again is always safe. The state of the run folder
+(`runs/<experiment>/roadvision_run.json`) decides what happens:
+
+| State | `run` does |
+|---|---|
+| none | starts a new training and a new MLflow run |
+| interrupted (Ctrl+C, crash, closed notebook, `--session-hours` pause) | resumes from `weights/last.pt` **into the same MLflow run** |
+| trained, not evaluated | evaluates only |
+| finished | refuses. `--restart` trains again and keeps the old folder as `<name>.old-<time>`. |
+
+A config file that changed since the run started is refused, so a run never mixes two
+configurations. `--session-hours H` stops cleanly after the last epoch that fits in H
+hours. The checkpoint stays resumable (exit code 3). This is how training continues
+across Kaggle's 12-hour sessions.
+
+### Training on Colab or Kaggle
+
+`notebooks/train_colab.ipynb` runs the same command on a cloud GPU. On your PC:
+
+```bash
+roadvision-data package    # data/export/rdd2022_yolo.zip + .json (deterministic, MD5-checked on arrival)
+git archive --format=zip --prefix=roadvision/ -o data/export/roadvision-code.zip HEAD
+```
+
+Upload the three files to `My Drive/roadvision/` (Colab) or to a private Kaggle dataset,
+open the notebook and choose **Run all**; do the same again after a disconnect. On Colab, the run folders
+are written to Drive. The MLflow store stays on the VM's local disk and is copied to
+Drive after every epoch (`ROADVISION_MLFLOW_MIRROR`). To browse those runs on your PC,
+download the Drive folder `mlflow` as `mlflow-colab` and run
+`roadvision-train ui --store mlflow-colab`. The paths stored in the database are rewritten
+for your machine first.
+
 ## Configuration
 
 Configuration is kept out of the source code, in two layers:
@@ -138,6 +199,7 @@ Configuration is kept out of the source code, in two layers:
    - `configs/data.yaml` holds the download source, the dataset paths, the 7 RDD2022
      sub-datasets with their published image counts, the class map, validation
      thresholds and the split.
+   - `configs/train/*.yaml` define the training experiments (see [Training](#training)).
 2. **Machine and runtime settings** are environment variables, optionally set in `.env`
    (never committed):
 
@@ -149,8 +211,12 @@ Configuration is kept out of the source code, in two layers:
 | `ROADVISION_PROJECT_ROOT` | auto-detected | override root detection |
 | `ROADVISION_ARCHIVE_DIR` | `data/archives` | where downloaded archives are cached |
 | `ROADVISION_NUM_WORKERS` | `0` (= min(8, CPUs)) | processes used for image validation |
-| `MLFLOW_TRACKING_URI` | `sqlite:///mlflow.db` | MLflow backend (standard MLflow variable) |
-| `MLFLOW_EXPERIMENT_NAME` | `roadvision` | MLflow experiment |
+| `ROADVISION_RUNS_DIR` | `runs` | training run folders (weights, plots, `results.csv`) |
+| `ROADVISION_MLFLOW_DIR` | `mlflow` | local MLflow store: `mlflow.db` + `artifacts/` |
+| `ROADVISION_MLFLOW_MIRROR` | unset | copy of the store kept in sync during training (e.g. Google Drive) |
+| `ROADVISION_GIT_COMMIT` | from `git` | code version to log when there is no git checkout (set by the notebook) |
+| `MLFLOW_EXPERIMENT_NAME` | `roadvision` | MLflow experiment (standard MLflow variable) |
+| `MLFLOW_TRACKING_URI` | unset | only for a remote MLflow server (`http://...`); local runs ignore it |
 
 Real environment variables take precedence over `.env`. Relative paths always resolve
 against the project root, not the working directory.
@@ -168,9 +234,10 @@ Class map, which is fixed for the lifetime of the project:
 
 ```
 roadvision/
-├── configs/            # versioned YAML configuration
+├── configs/            # versioned YAML configuration (data.yaml, train/*.yaml)
 ├── data/               # DVC-managed; see data/README.md (nothing here goes to Git)
 ├── models/             # DVC-managed weights; see models/README.md
+├── notebooks/          # train_colab.ipynb: the training command on Colab / Kaggle GPUs
 ├── reports/data/       # validation report, statistics and figures (committed)
 ├── reports/dataset/    # split report and annotated samples (committed)
 ├── src/roadvision/     # Python package (import roadvision)
@@ -179,6 +246,7 @@ roadvision/
 │   ├── models/         # evaluation, ONNX export, benchmarks               (Phases 6-7)
 │   └── utils/          # paths, settings, config, logging, env diagnostic  (Phase 1)
 ├── tests/              # pytest suite for src/ (synthetic data, no download needed)
+├── runs/, mlflow/      # training outputs and the MLflow store (git-ignored)
 ├── dvc.yaml            # data pipeline
 ├── pyproject.toml
 └── README.md
@@ -194,8 +262,8 @@ imports as `roadvision.*` instead of the ambiguous `src.*`.
 ## Data and weights policy
 
 - Datasets and model weights are **never** committed to Git. `.gitignore` blocks
-  `data/*`, `models/*`, `*.pt`, `*.onnx`, `runs/`, `mlruns/` and `.env`, and
-  `tests/test_gitignore.py` enforces this.
+  `data/*`, `models/*`, `*.pt`, `*.onnx`, `*.zip`, `runs/`, `mlflow/`, `mlruns/` and
+  `.env`, and `tests/test_gitignore.py` enforces this.
 - Data is versioned by the DVC pipeline. Raw data is the output of the `download` stage,
   so any machine can rebuild it from the official source, and `dvc.lock` proves the
   result is identical. Selected checkpoints and ONNX models are versioned with DVC.

@@ -17,11 +17,12 @@ data/
 │   ├── Norway/train/...
 │   └── United_States/train/...
 ├── interim/rdd2022/             # `validate` stage: images.csv + objects.csv (conversion input)
-└── processed/rdd2022_yolo/      # `convert` stage: the Ultralytics dataset
-    ├── dataset.yaml             # train/val/test folders + class names (train with this file)
-    ├── manifest.csv             # per image: split, country, group, original/stored size
-    ├── images/{train,val,test}/<stem>.jpg
-    └── labels/{train,val,test}/<stem>.txt
+├── processed/rdd2022_yolo/      # `convert` stage: the Ultralytics dataset
+│   ├── dataset.yaml             # train/val/test folders + class names (train with this file)
+│   ├── manifest.csv             # per image: split, country, group, original/stored size
+│   ├── images/{train,val,test}/<stem>.jpg
+│   └── labels/{train,val,test}/<stem>.txt
+└── export/                      # `roadvision-data package`: the dataset as one zip, for a cloud GPU
 ```
 
 All paths come from `configs/data.yaml`. The archive cache location is machine-specific
@@ -36,6 +37,23 @@ dataset upload is ever needed.
 
 Only the `train/` folders are extracted: labels for the official `test/` images were
 never released. Our own train/val/test split is made from the labelled images in Phase 3.
+
+## Moving the dataset to Colab or Kaggle
+
+Rebuilding the dataset on every notebook session would mean downloading 13.3 GB each time,
+so the converted dataset is moved instead:
+
+```bash
+roadvision-data package                                   # on your PC
+roadvision-data restore --archive /path/to/rdd2022_yolo.zip   # on the GPU machine (the notebook does this)
+```
+
+`package` writes `data/export/rdd2022_yolo.zip` (stored without compression, sorted, fixed
+timestamps, so the same dataset always gives the same MD5). Next to it, it writes
+`rdd2022_yolo.zip.json`, which holds the zip's MD5 and the dataset identity (DVC hash,
+manifest MD5, image counts). `restore` checks the MD5 before extracting, refuses unsafe paths,
+and replaces any previous copy. The identity travels inside the zip, so runs trained on
+Colab log the same dataset version as runs trained on your PC.
 
 ## Disk space
 

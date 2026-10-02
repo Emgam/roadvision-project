@@ -352,7 +352,7 @@ def run_checks(*, smoke: bool = False) -> list[CheckResult]:
             "settings",
             Status.OK,
             f"root={settings.project_root} log={settings.log_level}/{settings.log_format} "
-            f"mlflow={settings.mlflow_tracking_uri}",
+            f"mlflow={settings.remote_tracking_uri or settings.mlflow_path}",
         )
     )
     results += check_repository(settings.project_root)

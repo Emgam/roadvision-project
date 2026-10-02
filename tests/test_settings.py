@@ -23,7 +23,10 @@ def test_defaults(settings: Settings, project_root: Path) -> None:
     assert settings.log_level == "INFO"
     assert settings.log_format == "console"
     assert settings.data_config_path == project_root / "configs" / "data.yaml"
-    assert settings.mlflow_tracking_uri == "sqlite:///mlflow.db"
+    assert settings.mlflow_tracking_uri is None
+    assert settings.runs_path == project_root / "runs"
+    assert settings.mlflow_path == project_root / "mlflow"
+    assert settings.mlflow_mirror_path is None
     assert settings.mlflow_experiment_name == "roadvision"
 
 
@@ -181,3 +184,30 @@ def test_generated_text_uses_unix_line_endings(tmp_path: Path) -> None:
     path = tmp_path / "sub" / "report.md"
     write_text_lf(path, "line 1\nline 2\n")
     assert path.read_bytes() == b"line 1\nline 2\n"
+
+
+@pytest.mark.parametrize(
+    ("uri", "remote"),
+    [
+        ("http://localhost:5000", "http://localhost:5000"),
+        ("https://mlflow.example.org", "https://mlflow.example.org"),
+        ("sqlite:///mlflow.db", None),  # local files: use ROADVISION_MLFLOW_DIR instead
+        (None, None),
+    ],
+)
+def test_only_server_uris_count_as_remote_tracking(
+    monkeypatch: pytest.MonkeyPatch, project_root: Path, uri: str | None, remote: str | None
+) -> None:
+    if uri is not None:
+        monkeypatch.setenv("MLFLOW_TRACKING_URI", uri)
+    assert Settings(project_root=project_root, _env_file=None).remote_tracking_uri == remote
+
+
+def test_training_locations_can_point_outside_the_project(
+    monkeypatch: pytest.MonkeyPatch, project_root: Path, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("ROADVISION_RUNS_DIR", str(tmp_path / "drive" / "runs"))
+    monkeypatch.setenv("ROADVISION_MLFLOW_MIRROR", str(tmp_path / "drive" / "mlflow"))
+    settings = Settings(project_root=project_root, _env_file=None)
+    assert settings.runs_path == tmp_path / "drive" / "runs"
+    assert settings.mlflow_mirror_path == tmp_path / "drive" / "mlflow"
