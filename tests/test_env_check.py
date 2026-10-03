@@ -27,7 +27,13 @@ from roadvision.utils.settings import Settings
 # --------------------------------------------------------------------------- python version
 @pytest.mark.parametrize(
     ("version", "expected"),
-    [((3, 11, 9), Status.OK), ((3, 12, 4), Status.WARN), ((3, 10, 14), Status.FAIL)],
+    [
+        ((3, 11, 9), Status.OK),
+        ((3, 12, 4), Status.WARN),
+        ((3, 13, 15), Status.WARN),  # Google Colab's runtime
+        ((3, 10, 14), Status.FAIL),
+        ((3, 14, 0), Status.FAIL),
+    ],
 )
 def test_python_version_policy(version: tuple[int, int, int], expected: Status) -> None:
     assert check_python(version).status is expected

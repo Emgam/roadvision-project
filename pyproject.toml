@@ -7,9 +7,11 @@ name = "roadvision"
 version = "0.1.0"
 description = "End-to-end road damage detection and infrastructure inspection platform (RDD2022, YOLO11, ONNX Runtime)."
 readme = "README.md"
-# Docker images and CI pin Python 3.11. 3.12 is tolerated so the package also installs
-# on hosted GPU notebooks (Colab/Kaggle); `roadvision-env` warns when not on 3.11.
-requires-python = ">=3.11,<3.13"
+# Docker images and CI pin Python 3.11. 3.12 and 3.13 are tolerated so the package also
+# installs on hosted GPU notebooks (Colab moved to 3.13 in 2026; Kaggle uses 3.11/3.12),
+# where PyTorch comes preinstalled for the notebook's own Python. `roadvision-env` warns
+# when not on 3.11.
+requires-python = ">=3.11,<3.14"
 dependencies = [
     "matplotlib>=3.8",
     "numpy>=1.26,<3",

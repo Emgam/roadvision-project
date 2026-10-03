@@ -34,7 +34,7 @@ from roadvision.utils.paths import ProjectRootNotFoundError
 from roadvision.utils.settings import Settings, get_settings
 
 TARGET_PYTHON = (3, 11)
-TOLERATED_PYTHON = {(3, 12)}
+TOLERATED_PYTHON = {(3, 12), (3, 13)}  # hosted GPU notebooks (Colab, Kaggle)
 SMOKE_WEIGHTS = Path("models/pretrained/yolo11n.pt")
 
 

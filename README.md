@@ -40,6 +40,8 @@ measured, and each will link to its MLflow run.
 ## Setup
 
 Requirements: **Python 3.11**, Git. An NVIDIA GPU is strongly recommended for training.
+Python 3.12 and 3.13 are accepted too, so the package installs on Colab and Kaggle, whose
+preinstalled PyTorch matches their own Python; Docker and CI stay on 3.11.
 
 ```bash
 # 1. Virtual environment

@@ -93,3 +93,18 @@ def test_expected_files_are_what_the_pc_commands_produce(notebook: dict) -> None
         assert name in text
     assert "roadvision-data package" in text
     assert "git archive --format=zip --prefix=roadvision/ -o data\\export\\roadvision-code.zip HEAD" in text  # fmt: skip
+
+
+def test_python_of_hosted_notebooks_is_accepted(notebook: dict, project_root: Path) -> None:
+    """Colab and Kaggle choose the Python; their preinstalled PyTorch only exists for it."""
+    tomllib = pytest.importorskip("tomllib")
+    specifiers = pytest.importorskip("packaging.specifiers")
+    pyproject = tomllib.loads((project_root / "pyproject.toml").read_text(encoding="utf-8"))
+    required = specifiers.SpecifierSet(pyproject["project"]["requires-python"])
+    for python in ("3.11.9", "3.12.3", "3.13.15"):  # 3.13.15: Google Colab, October 2026
+        assert python in required, python
+    for python in ("3.10.14", "3.14.0"):
+        assert python not in required, python
+    source = "".join(code_cells(notebook))
+    assert '["requires-python"]' in source  # checked before pip install, with a clear message
+    assert source.index("requires-python") < source.index('"pip", "install"')
