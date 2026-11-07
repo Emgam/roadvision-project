@@ -200,16 +200,16 @@ stages:
           val: 0.1
           test: 0.1
           block_size: 1
-          near_duplicate_max_distance: 4
-          max_group_size: 100
+          near_duplicate_max_distance: 3
+          max_group_size: 1000
     outs:
     - path: data/processed/rdd2022_yolo
       hash: md5
-      md5: 6954f37817b7884f8f1a65efdd397b0e.dir
-      size: 4714085758
+      md5: 23c3f57830157d7ed14a613e4e58025b.dir
+      size: 4714085764
       nfiles: 76768
     - path: reports/dataset
       hash: md5
-      md5: b3a90ab358af90837e9aa55291af6712.dir
-      size: 2107192
+      md5: 078e617945bbd4a2542c7844cd67a2cf.dir
+      size: 2099368
       nfiles: 11

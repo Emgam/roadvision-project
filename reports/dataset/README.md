@@ -9,8 +9,8 @@
 | split ratios (train / val / test) | 80% / 10% / 10% |
 | seed | 42 |
 | block of consecutive image IDs | 1 |
-| near-duplicate threshold (dHash bits) | 4 |
-| max group size | 100 |
+| near-duplicate threshold (dHash bits) | 3 |
+| max group size | 1000 |
 | excluded image issues | exif_rotated |
 | max long side (px) | 1280 |
 
@@ -42,19 +42,19 @@ Every excluded image is listed in [`excluded_images.csv`](excluded_images.csv).
 
 | split | images | share | background images | objects | share |
 |---|---|---|---|---|---|
-| train | 30,702 | 80.0% | 11,719 | 43,999 | 80.0% |
-| val | 3,841 | 10.0% | 1,464 | 5,499 | 10.0% |
-| test | 3,840 | 10.0% | 1,433 | 5,508 | 10.0% |
+| train | 30,703 | 80.0% | 11,759 | 44,001 | 80.0% |
+| val | 3,840 | 10.0% | 1,410 | 5,503 | 10.0% |
+| test | 3,840 | 10.0% | 1,447 | 5,502 | 10.0% |
 
 Images per country:
 
 | country | train | val | test | total |
 |---|---|---|---|---|
-| China_Drone | 1,921 (80.0%) | 240 (10.0%) | 240 (10.0%) | 2,401 |
+| China_Drone | 1,920 (80.0%) | 240 (10.0%) | 241 (10.0%) | 2,401 |
 | China_MotorBike | 1,581 (80.0%) | 198 (10.0%) | 198 (10.0%) | 1,977 |
 | Czech | 2,263 (80.0%) | 283 (10.0%) | 283 (10.0%) | 2,829 |
-| India | 6,162 (80.0%) | 771 (10.0%) | 771 (10.0%) | 7,704 |
-| Japan | 8,403 (80.0%) | 1,052 (10.0%) | 1,051 (10.0%) | 10,506 |
+| India | 6,163 (80.0%) | 771 (10.0%) | 770 (10.0%) | 7,704 |
+| Japan | 8,404 (80.0%) | 1,051 (10.0%) | 1,051 (10.0%) | 10,506 |
 | Norway | 6,529 (80.0%) | 816 (10.0%) | 816 (10.0%) | 8,161 |
 | United_States | 3,843 (80.0%) | 481 (10.0%) | 481 (10.0%) | 4,805 |
 
@@ -62,29 +62,29 @@ Objects per class:
 
 | class | train | val | test | total |
 |---|---|---|---|---|
-| D00 Longitudinal Crack | 20,809 (80.0%) | 2,600 (10.0%) | 2,607 (10.0%) | 26,016 |
+| D00 Longitudinal Crack | 20,810 (80.0%) | 2,605 (10.0%) | 2,601 (10.0%) | 26,016 |
 | D10 Transverse Crack | 9,463 (80.0%) | 1,183 (10.0%) | 1,184 (10.0%) | 11,830 |
-| D20 Alligator Crack | 8,491 (80.0%) | 1,062 (10.0%) | 1,063 (10.0%) | 10,616 |
+| D20 Alligator Crack | 8,492 (80.0%) | 1,061 (10.0%) | 1,063 (10.0%) | 10,616 |
 | D40 Pothole | 5,236 (80.0%) | 654 (10.0%) | 654 (10.0%) | 6,544 |
 
 ## Leakage safeguards
 
-Images were joined into 34,069 groups (largest: 100 images) that never span two splits: no ID blocks (disabled), 1 set(s) of byte-identical images, and 4,313 near-duplicate links out of 19,622 candidate pairs (6,239 not merged because the group would exceed 100 images).
+Images were joined into 35,553 groups (largest: 765 images) that never span two splits: no ID blocks (disabled), 1 set(s) of byte-identical images, and 2,829 near-duplicate links out of 8,301 candidate pairs (0 not merged because the group would exceed 1000 images).
 
 | group size | groups |
 |---|---|
-| 1 | 33,022 |
-| 2-5 | 922 |
-| 6-10 | 64 |
-| 11-20 | 22 |
-| 21-50 | 20 |
-| >50 | 19 |
+| 1 | 34,846 |
+| 2-5 | 643 |
+| 6-10 | 43 |
+| 11-20 | 15 |
+| 21-50 | 4 |
+| >50 | 2 |
 
 | audit (0 = no leakage) | count |
 |---|---|
 | groups spanning splits | 0 |
 | identical images spanning splits | 0 |
-| near duplicate pairs spanning splits | 2,006 |
+| near duplicate pairs spanning splits | 0 |
 
 Near-duplicate candidates by dHash distance (bits of 64):
 
@@ -92,9 +92,8 @@ Near-duplicate candidates by dHash distance (bits of 64):
 |---|---|---|
 | 0 | 248 | 0 |
 | 1 | 760 | 0 |
-| 2 | 2,143 | 24 |
-| 3 | 5,150 | 405 |
-| 4 | 11,321 | 1,577 |
+| 2 | 2,143 | 0 |
+| 3 | 5,150 | 0 |
 
 Example pairs: the closest pairs still spanning two splits, then the most distant pairs the threshold accepts. They should look like the same scene; if the borderline pairs do not, lower `split.near_duplicate_max_distance`.
 

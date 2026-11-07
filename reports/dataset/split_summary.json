@@ -6,8 +6,8 @@
       "val": 0.1,
       "test": 0.1,
       "block_size": 1,
-      "near_duplicate_max_distance": 4,
-      "max_group_size": 100
+      "near_duplicate_max_distance": 3,
+      "max_group_size": 1000
     },
     "conversion": {
       "exclude_image_issues": [
@@ -46,32 +46,32 @@
   },
   "splits": {
     "train": {
-      "images": 30702,
+      "images": 30703,
       "image_share": 0.7999,
-      "background_images": 11719,
-      "objects": 43999,
+      "background_images": 11759,
+      "objects": 44001,
       "object_share": 0.7999
     },
     "val": {
-      "images": 3841,
-      "image_share": 0.1001,
-      "background_images": 1464,
-      "objects": 5499,
+      "images": 3840,
+      "image_share": 0.1,
+      "background_images": 1410,
+      "objects": 5503,
       "object_share": 0.1
     },
     "test": {
       "images": 3840,
       "image_share": 0.1,
-      "background_images": 1433,
-      "objects": 5508,
-      "object_share": 0.1001
+      "background_images": 1447,
+      "objects": 5502,
+      "object_share": 0.1
     }
   },
   "images_by_country": {
     "China_Drone": {
-      "train": 1921,
+      "train": 1920,
       "val": 240,
-      "test": 240
+      "test": 241
     },
     "China_MotorBike": {
       "train": 1581,
@@ -84,13 +84,13 @@
       "test": 283
     },
     "India": {
-      "train": 6162,
+      "train": 6163,
       "val": 771,
-      "test": 771
+      "test": 770
     },
     "Japan": {
-      "train": 8403,
-      "val": 1052,
+      "train": 8404,
+      "val": 1051,
       "test": 1051
     },
     "Norway": {
@@ -106,9 +106,9 @@
   },
   "objects_by_class": {
     "longitudinal_crack": {
-      "train": 20809,
-      "val": 2600,
-      "test": 2607
+      "train": 20810,
+      "val": 2605,
+      "test": 2601
     },
     "transverse_crack": {
       "train": 9463,
@@ -116,8 +116,8 @@
       "test": 1184
     },
     "alligator_crack": {
-      "train": 8491,
-      "val": 1062,
+      "train": 8492,
+      "val": 1061,
       "test": 1063
     },
     "pothole": {
@@ -127,25 +127,25 @@
     }
   },
   "grouping": {
-    "groups": 34069,
-    "largest_group": 100,
+    "groups": 35553,
+    "largest_group": 765,
     "exact_duplicate_sets": 1,
-    "near_duplicate_pairs": 19622,
-    "near_duplicate_links_merged": 4313,
-    "near_duplicate_links_skipped": 6239,
+    "near_duplicate_pairs": 8301,
+    "near_duplicate_links_merged": 2829,
+    "near_duplicate_links_skipped": 0,
     "group_size_histogram": {
-      "1": 33022,
-      "2-5": 922,
-      "6-10": 64,
-      "11-20": 22,
-      "21-50": 20,
-      ">50": 19
+      "1": 34846,
+      "2-5": 643,
+      "6-10": 43,
+      "11-20": 15,
+      "21-50": 4,
+      ">50": 2
     }
   },
   "leakage_audit": {
     "groups_spanning_splits": 0,
     "identical_images_spanning_splits": 0,
-    "near_duplicate_pairs_spanning_splits": 2006
+    "near_duplicate_pairs_spanning_splits": 0
   },
   "near_duplicates_by_distance": {
     "0": {
@@ -158,15 +158,11 @@
     },
     "2": {
       "pairs": 2143,
-      "spanning_splits": 24
+      "spanning_splits": 0
     },
     "3": {
       "pairs": 5150,
-      "spanning_splits": 405
-    },
-    "4": {
-      "pairs": 11321,
-      "spanning_splits": 1577
+      "spanning_splits": 0
     }
   },
   "sequence_similarity": {
