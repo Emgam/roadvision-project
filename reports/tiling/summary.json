@@ -1,7 +1,7 @@
 {
   "settings": {
-    "output_dir": "C:\\Users\\pc\\Downloads\\roadvision-full\\roadvision\\data\\processed\\rdd2022_tiles1024",
-    "report_dir": "C:\\Users\\pc\\Downloads\\roadvision-full\\roadvision\\reports\\tiling",
+    "output_dir": ".\\data\\processed\\rdd2022_tiles1024",
+    "report_dir": ".\\reports\\tiling",
     "tile_size": 1024,
     "overlap": 0.2,
     "size_tolerance": 0.05,
