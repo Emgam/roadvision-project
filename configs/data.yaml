@@ -112,3 +112,51 @@ conversion:
   max_long_side: 1280
   jpeg_quality: 95
   samples_per_country: 4
+
+# Development subsets of the TRAINING split (`subset` stage). Validation and test are
+# never subsampled, so a subset model is evaluated on exactly the same images as a model
+# trained on the full split. A subset is a list of image IDs written to
+# `<subsets_dir>/<name>/` (committed to Git, tracked by DVC); no image is copied, resized
+# or deleted. Each country is stratified by the rarest class in every image, so rare
+# classes and multi-class images are kept in proportion and no class disappears.
+subsets_dir: data/subsets
+subsets:
+  dev50:
+    fraction: 0.5
+    seed: 42
+
+# EXPERIMENTAL alternative splits (`protocols` stage), e.g. a 60/20/20 split requested by
+# an academic supervisor. Built from the SAME leakage groups as the main split above (a
+# group never spans two splits), written to `<protocols_dir>/<name>/` as an assignment of
+# image IDs. The main 80/10/10 split and its folders are never changed. A run on a protocol
+# logs its own `dataset.split_id`; never compare its metrics with main-split runs.
+protocols_dir: data/splits
+protocols:
+  p60_20_20:
+    train: 0.6
+    val: 0.2
+    test: 0.2
+    seed: 42
+
+# Training-time tiling of high-resolution images (`tile` stage; experiment E4).
+# Only Norway is high-resolution in RDD2022 (3643-4040 x ~2040 px; reports/data: 23.5% of
+# its boxes are under 8 px at imgsz 640). The converted copies are downscaled to 1280, so
+# tiles are cut from the RAW originals, after the split: every tile keeps the split and the
+# leakage group of its image. An image is tiled when, after `source_scale`, it needs more
+# than one window; every other image is used whole (from the converted dataset).
+tiling:
+  output_dir: data/processed/rdd2022_tiles1024
+  report_dir: reports/tiling
+  tile_size: 1024
+  overlap: 0.2              # windows overlap by at least 20% (evenly spaced, last one flush)
+  size_tolerance: 0.05      # an axis up to 1075 px stays one window instead of two
+  source_scale: 0.5         # Norway 4040x2035 -> 2020x1018: 3 tiles, boxes 3.2x their 640 size
+  require_small_boxes: false  # true: tile only images holding a box below small_box_px
+  small_box_px: 8
+  reference_imgsz: 640
+  min_area_ratio: 0.2       # a box cut by a tile edge is kept if >= 20% of it is inside
+  min_box_px: 2             # ...and the visible part is at least 2 px on each side
+  empty_tile_fraction: 0.1  # 10% of the EMPTY training tiles are kept; val/test keep all
+  seed: 42
+  jpeg_quality: 95
+  compare_imgsz: [640, 960]

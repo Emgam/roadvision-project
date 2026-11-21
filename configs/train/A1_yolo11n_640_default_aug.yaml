@@ -1,0 +1,60 @@
+# A1 (optional augmentation experiment): E1 with Ultralytics' default augmentation instead of
+# road_damage_v1, everything else identical, so E1 vs A1 measures the augmentation profile.
+#
+# Validated by roadvision.training.config.TrainConfig (unknown keys are rejected).
+# Machine choices (device, workers, --batch on CUDA out of memory, --session-hours) are
+# command-line options. Run through `roadvision-gpu train A1` (docs/EXPERIMENTS.md).
+#
+# Every E experiment trains on dev50 (configs/data.yaml `subsets`) and is validated on the
+# COMPLETE validation split, so E1-E5 are comparable with each other. They are NOT
+# comparable with E0 (configs/train/yolo11n_baseline.yaml: full training split, default
+# augmentation), which stays the untouched reference.
+
+experiment:
+  id: A1
+  name: A1_yolo11n_640_default_aug
+  description: YOLO11n 640, dev50, RFS, Ultralytics default augmentation (control)
+
+model:
+  weights: yolo11n.pt
+
+data:
+  dataset: data/processed/rdd2022_yolo/dataset.yaml
+  train_subset: dev50     # half of the training split; val/test complete
+  sampling:
+    strategy: repeat_factor   # images with rare classes listed more often (labels unchanged)
+    threshold: 0.25           # classes in >= 25% of images are not oversampled
+    max_repeat: 3.0
+
+train:
+  epochs: 100             # upper bound; early stopping usually ends sooner
+  patience: 25            # stop after 25 epochs without validation improvement
+  imgsz: 640
+  batch: 8               # sized for 4 GB without mixed precision; on OOM pass --batch 4
+  optimizer: SGD          # explicit: `auto` would ignore lr0/momentum
+  lr0: 0.01
+  lrf: 0.01
+  momentum: 0.937
+  weight_decay: 0.0005
+  warmup_epochs: 3.0
+  cos_lr: false
+  close_mosaic: 10        # mosaic off for the last 10 epochs
+  seed: 0
+  deterministic: true
+  amp: true               # Ultralytics turns it off itself on GTX 16xx (logged as train.amp_effective)
+
+augmentation:             # Ultralytics defaults (same as E0): the control for road_damage_v1
+  hsv_h: 0.015
+  hsv_s: 0.7
+  hsv_v: 0.4
+  degrees: 0.0
+  translate: 0.1
+  scale: 0.5
+  shear: 0.0
+  perspective: 0.0
+  flipud: 0.0
+  fliplr: 0.5
+  mosaic: 1.0
+  mixup: 0.0
+  copy_paste: 0.0
+  albumentations: default

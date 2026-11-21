@@ -70,19 +70,19 @@ def test_local_store_uris(tmp_path: Path) -> None:
 
 def test_rewrite_changes_only_whole_path_prefixes(tmp_path: Path) -> None:
     db = make_store(tmp_path / "s")
-    changed = rewrite_artifact_uris(db, COLAB, "file:///C:/Users/pc/mlflow/")
+    changed = rewrite_artifact_uris(db, COLAB, "file:///C:/Users/owner/mlflow/")
 
     assert changed == 4
     assert rows(db, "experiments", "artifact_location") == [
-        "file:///C:/Users/pc/mlflow/artifacts",
+        "file:///C:/Users/owner/mlflow/artifacts",
         "s3://bucket/elsewhere",
     ]
     assert rows(db, "runs", "artifact_uri") == [
-        "file:///C:/Users/pc/mlflow/artifacts/1/a/artifacts",
+        "file:///C:/Users/owner/mlflow/artifacts/1/a/artifacts",
         "file:///content/mlflow-old/artifacts/1/b/artifacts",  # another folder: untouched
-        "file:///C:/Users/pc/mlflow",
+        "file:///C:/Users/owner/mlflow",
     ]
-    assert rows(db, "logged_models", "artifact_location") == ["file:///C:/Users/pc/mlflow/artifacts/m"]  # fmt: skip
+    assert rows(db, "logged_models", "artifact_location") == ["file:///C:/Users/owner/mlflow/artifacts/m"]  # fmt: skip
     assert rewrite_artifact_uris(db, COLAB, COLAB) == 0
 
 

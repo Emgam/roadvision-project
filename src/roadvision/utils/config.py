@@ -10,7 +10,7 @@ from __future__ import annotations
 import math
 from collections import Counter
 from pathlib import Path, PurePosixPath
-from typing import Any, Self
+from typing import Any, Literal, Self
 
 import yaml
 from pydantic import (
@@ -141,6 +141,95 @@ class ConversionConfig(_StrictModel):
         return value
 
 
+class SubsetConfig(_StrictModel):
+    """A reproducible fraction of the TRAINING images (``subset`` stage, ``data/subsets``).
+
+    Validation and test are never subsampled, so a subset is evaluated on exactly the same
+    images as the full dataset.
+    """
+
+    fraction: float = Field(gt=0, lt=1, description="share of each country's training images")
+    seed: int = Field(ge=0)
+    strategy: Literal["rarest_class"] = Field(
+        default="rarest_class",
+        description="stratify each country by the rarest class present in an image",
+    )
+
+
+class ProtocolConfig(_StrictModel):
+    """An EXPERIMENTAL alternative split (``protocols`` stage, ``data/splits/<name>``).
+
+    Built from the same leakage groups as the main split, so no group spans two splits.
+    It never replaces the main split: the converted dataset keeps its folders, and a run
+    on a protocol logs its own ``dataset.split_id``.
+    """
+
+    train: float = Field(gt=0, lt=1)
+    val: float = Field(gt=0, lt=1)
+    test: float = Field(gt=0, lt=1)
+    seed: int = Field(ge=0)
+
+    @model_validator(mode="after")
+    def _sums_to_one(self) -> Self:
+        total = self.train + self.val + self.test
+        if not math.isclose(total, 1.0, abs_tol=1e-6):
+            raise ValueError(f"protocol ratios must sum to 1.0, got {total:.6f}")
+        return self
+
+    @property
+    def ratios(self) -> dict[str, float]:
+        return {"train": self.train, "val": self.val, "test": self.test}
+
+
+class TilingConfig(_StrictModel):
+    """Training-time tiling of high-resolution images (``tile`` stage).
+
+    Tiles are cut from the RAW originals (the converted copies are already downscaled),
+    after the split: every tile inherits the split and the leakage group of its image.
+    """
+
+    output_dir: Path = Field(description="tiled dataset (images, labels, manifest)")
+    report_dir: Path = Field(description="committed tiling report")
+    tile_size: int = Field(ge=256, le=2048, description="tile side in pixels")
+    overlap: float = Field(ge=0, lt=0.5, description="minimum overlap between tiles")
+    size_tolerance: float = Field(
+        ge=0, le=0.25, description="an axis up to tile_size * (1 + this) stays one window"
+    )
+    source_scale: float = Field(gt=0, le=1, description="originals are resized by this first")
+    require_small_boxes: bool = Field(
+        description="tile only images holding at least one small box (see small_box_px)"
+    )
+    small_box_px: float = Field(gt=0, description="shorter side below this at reference_imgsz")
+    reference_imgsz: int = Field(ge=32, description="whole-image size used for small_box_px")
+    min_area_ratio: float = Field(
+        gt=0, le=1, description="keep a cut box if this share of its area is in the tile"
+    )
+    min_box_px: float = Field(ge=1, description="drop cut boxes thinner than this in a tile")
+    empty_tile_fraction: float = Field(
+        ge=0, le=1, description="share of EMPTY training tiles kept (val/test keep all)"
+    )
+    seed: int = Field(ge=0)
+    jpeg_quality: int = Field(ge=70, le=100)
+    compare_imgsz: tuple[int, ...] = Field(
+        min_length=1, description="whole-image sizes compared with tiling in the report"
+    )
+
+    @field_validator("tile_size", "reference_imgsz")
+    @classmethod
+    def _stride(cls, value: int) -> int:
+        if value % 32:
+            raise ValueError(f"must be a multiple of 32, got {value}")
+        return value
+
+    @field_validator("compare_imgsz")
+    @classmethod
+    def _compare_sizes(cls, value: tuple[int, ...]) -> tuple[int, ...]:
+        if any(size < 32 or size % 32 for size in value):
+            raise ValueError(f"compare_imgsz values must be multiples of 32, got {value}")
+        _require_unique("compare_imgsz", [str(v) for v in value])
+        return tuple(sorted(value))
+
+
 class DataConfig(_StrictModel):
     """Dataset definition loaded from ``configs/data.yaml``."""
 
@@ -159,6 +248,31 @@ class DataConfig(_StrictModel):
     validation: ValidationConfig
     split: SplitConfig
     conversion: ConversionConfig
+    # Development subsets of the training split: lists of image IDs, never copies.
+    subsets_dir: Path = Path("data/subsets")
+    subsets: dict[str, SubsetConfig] = Field(default_factory=dict)
+    # Experimental alternative splits (e.g. 60/20/20): assignments, never copies.
+    protocols_dir: Path = Path("data/splits")
+    protocols: dict[str, ProtocolConfig] = Field(default_factory=dict)
+    # Tiled training data for high-resolution images (None: no tiling stage).
+    tiling: TilingConfig | None = None
+
+    @field_validator("subsets", "protocols")
+    @classmethod
+    def _subset_names(cls, value: dict[str, Any]) -> dict[str, Any]:
+        bad = [name for name in value if not name or not name.replace("_", "").isalnum()]
+        if bad:
+            raise ValueError(f"subset and protocol names must be letters, digits or '_': {bad}")
+        return value
+
+    @property
+    def split_id(self) -> str:
+        """Identifier of the main split, logged with every run (``dataset.split_id``)."""
+        s = self.split
+        return f"main_{s.train * 100:.0f}_{s.val * 100:.0f}_{s.test * 100:.0f}_seed{s.seed}"
+
+    def protocol_split_id(self, name: str) -> str:
+        return f"protocol_{name}_seed{self.protocols[name].seed}"
 
     @field_validator("countries")
     @classmethod
@@ -196,7 +310,12 @@ class DataConfig(_StrictModel):
             "processed_dir": Path(self.processed_dir),
             "reports_dir": Path(self.reports_dir),
             "conversion.report_dir": Path(self.conversion.report_dir),
+            "subsets_dir": Path(self.subsets_dir),
+            "protocols_dir": Path(self.protocols_dir),
         }
+        if self.tiling is not None:
+            dirs["tiling.output_dir"] = Path(self.tiling.output_dir)
+            dirs["tiling.report_dir"] = Path(self.tiling.report_dir)
         names = list(dirs)
         for i, first in enumerate(names):
             for second in names[i + 1 :]:
@@ -237,10 +356,20 @@ class DataConfig(_StrictModel):
         """Return a copy whose relative paths are anchored at `root`."""
         update: dict[str, object] = {
             key: resolve_path(getattr(self, key), root)
-            for key in ("raw_dir", "interim_dir", "processed_dir", "reports_dir")
-        }
+            for key in (
+                "raw_dir", "interim_dir", "processed_dir", "reports_dir", "subsets_dir",
+                "protocols_dir",
+            )
+        }  # fmt: skip
         report_dir = resolve_path(self.conversion.report_dir, root)
         update["conversion"] = self.conversion.model_copy(update={"report_dir": report_dir})
+        if self.tiling is not None:
+            update["tiling"] = self.tiling.model_copy(
+                update={
+                    "output_dir": resolve_path(self.tiling.output_dir, root),
+                    "report_dir": resolve_path(self.tiling.report_dir, root),
+                }
+            )
         return self.model_copy(update=update)
 
 

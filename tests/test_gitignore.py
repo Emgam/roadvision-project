@@ -36,6 +36,14 @@ MUST_BE_IGNORED = [
     ".env",
     ".env.local",
     ".venv/bin/python",
+    "data/export/rdd2022_yolo.zip",
+    "data/export/rdd2022_yolo.zip.json",
+    "data/export/rdd2022_yolo.files.md5",
+    "exports/roadvision-export-20261118-120000.zip",
+    "runs/dev50_A_yolo11n_640/weights/last.pt",
+    "data/processed/rdd2022_tiles1024/images/train/Norway_000001__x00000_y00000.jpg",
+    "data/export/rdd2022_tiles1024.zip",
+    "dist/roadvision_gpu_training_ready.zip",
 ]
 
 MUST_BE_TRACKED = [
@@ -56,6 +64,15 @@ MUST_BE_TRACKED = [
     "reports/dataset/split_summary.json",
     "reports/dataset/samples/Japan.jpg",
     ".dvcignore",
+    "data/subsets/dev50/selection.csv",
+    "data/subsets/dev50/summary.json",
+    "data/subsets/dev50/report.md",
+    "data/splits/p60_20_20/assignment.csv",
+    "reports/tiling/README.md",
+    "reports/tiling/box_sizes.json",
+    "constraints/train.txt",
+    "docs/CLASSMATE_GPU_TRAINING_GUIDE.md",
+    "configs/train/E1_yolo11n_640_rfs.yaml",
 ]
 
 

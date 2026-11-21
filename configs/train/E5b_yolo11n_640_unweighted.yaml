@@ -1,0 +1,58 @@
+# E5b (optional, if YOLO11n won E1/E2): the unweighted control. Same as the winner of E1/E2
+# with neither RFS nor class weights, so E1/E2 vs E5a vs E5b measures the balancing alone.
+#
+# Validated by roadvision.training.config.TrainConfig (unknown keys are rejected).
+# Machine choices (device, workers, --batch on CUDA out of memory, --session-hours) are
+# command-line options. Run through `roadvision-gpu train E5b` (docs/EXPERIMENTS.md).
+#
+# Every E experiment trains on dev50 (configs/data.yaml `subsets`) and is validated on the
+# COMPLETE validation split, so E1-E5 are comparable with each other. They are NOT
+# comparable with E0 (configs/train/yolo11n_baseline.yaml: full training split, default
+# augmentation), which stays the untouched reference.
+
+experiment:
+  id: E5b
+  name: E5b_yolo11n_640_unweighted
+  description: YOLO11n 640, dev50, no class balancing (control)
+
+model:
+  weights: yolo11n.pt
+
+data:
+  dataset: data/processed/rdd2022_yolo/dataset.yaml
+  train_subset: dev50     # half of the training split; val/test complete
+  sampling:
+    strategy: none
+
+train:
+  epochs: 100             # upper bound; early stopping usually ends sooner
+  patience: 25            # stop after 25 epochs without validation improvement
+  imgsz: 640
+  batch: 8               # sized for 4 GB without mixed precision; on OOM pass --batch 4
+  optimizer: SGD          # explicit: `auto` would ignore lr0/momentum
+  lr0: 0.01
+  lrf: 0.01
+  momentum: 0.937
+  weight_decay: 0.0005
+  warmup_epochs: 3.0
+  cos_lr: false
+  close_mosaic: 10        # mosaic off for the last 10 epochs
+  seed: 0
+  deterministic: true
+  amp: true               # Ultralytics turns it off itself on GTX 16xx (logged as train.amp_effective)
+
+augmentation:             # profile road_damage_v1 (identical in every E experiment)
+  hsv_h: 0.015
+  hsv_s: 0.5              # milder colour jitter than the default 0.7
+  hsv_v: 0.3              # milder brightness jitter than the default 0.4
+  degrees: 5.0            # small rotations: dashcam roads are rarely level
+  translate: 0.1
+  scale: 0.3              # gentler than 0.5: thin cracks vanish when shrunk too much
+  shear: 0.0
+  perspective: 0.0
+  flipud: 0.0             # never upside down: the road is always at the bottom
+  fliplr: 0.5
+  mosaic: 0.5             # half the batches: mosaic shrinks already small objects
+  mixup: 0.0
+  copy_paste: 0.0
+  albumentations: default

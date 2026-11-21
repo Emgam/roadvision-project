@@ -6,6 +6,11 @@
 !/data/README.md
 !/data/.gitignore
 !/data/*.dvc
+# Development subsets are small lists of image IDs (`subset` stage, `cache: false`):
+# committed so a fresh clone has them without `dvc pull`.
+!/data/subsets/
+# Experimental split protocols (`protocols` stage): assignments of image IDs, committed too.
+!/data/splits/
 
 /models/*
 !/models/README.md
@@ -36,6 +41,7 @@
 /mlflow/
 /mlflow-*/
 mlflow.db
+/exports/
 
 # ---------------------------------------------------------------------------
 # Secrets and local configuration

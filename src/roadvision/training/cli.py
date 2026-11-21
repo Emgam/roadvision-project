@@ -1,12 +1,19 @@
 """RoadVision training: train experiments and browse their MLflow runs.
 
     roadvision-train run --config configs/train/yolo11n_baseline.yaml [--device 0]
-                         [--workers N] [--session-hours H] [--restart]
+                         [--workers N] [--batch N] [--session-hours H] [--restart]
+                         [--allow-cpu]
+    roadvision-train compare   --config FILE [FILE ...] [--metric mAP50-95]
+    roadvision-train evaluate  --config FILE [--split val|test] [--device 0] [--batch N]
+                               [--save-predictions]
+    roadvision-train report    [--split val|test] [--out DIR]
+    roadvision-train export    [--experiments NAME ...] [--out FILE]
     roadvision-train ui        [--store DIR] [--port 5000]
     roadvision-train localize  [--store DIR]
 
 `run` is safe to repeat: it resumes an interrupted training, evaluates a trained one, and
-refuses to overwrite a finished one (unless --restart).
+refuses to overwrite a finished one (unless --restart). It refuses to train on the CPU
+unless the experiment is a smoke test or --allow-cpu is given.
 
 Exit codes: 0 finished, 2 error, 3 paused by --session-hours (run it again to continue).
 """
@@ -14,32 +21,84 @@ Exit codes: 0 finished, 2 error, 3 paused by --session-hours (run it again to co
 from __future__ import annotations
 
 import argparse
+import json
 import subprocess
 import sys
+import tempfile
+import time
+import zipfile
 from collections.abc import Sequence
 from pathlib import Path
 
 from pydantic import ValidationError
 
 from roadvision.training.callbacks import TrainingPaused
+from roadvision.training.config import TrainConfig, load_train_config
 from roadvision.training.dataset import DatasetError
-from roadvision.training.tracking import LocalStore, localize_store
-from roadvision.training.train import TrainingError, TrainOptions, run_training
+from roadvision.training.environment import environment_info
+from roadvision.training.final_eval import (
+    EvaluationError,
+    default_predictor_factory,
+    evaluate_experiment,
+)
+from roadvision.training.report import ReportError, write_report
+from roadvision.training.tracking import (
+    ARTIFACTS_NAME,
+    DB_NAME,
+    LocalStore,
+    copy_sqlite,
+    localize_store,
+)
+from roadvision.training.train import STATE_FILE, TrainingError, TrainOptions, run_training
 from roadvision.utils.config import ConfigError
 from roadvision.utils.log import get_logger, setup_logging
-from roadvision.utils.paths import ProjectRootNotFoundError
+from roadvision.utils.paths import ProjectRootNotFoundError, resolve_path
 from roadvision.utils.settings import Settings, get_settings
 
 logger = get_logger("roadvision.training")
 EXIT_PAUSED = 3
 
 
+def cuda_available() -> bool:
+    try:
+        import torch
+    except ImportError:
+        return False
+    return bool(torch.cuda.is_available())
+
+
+def check_device(device: str | None, config: TrainConfig, allow_cpu: bool) -> None:
+    """Never start a full training on the CPU by accident (it would take days).
+
+    The CPU is accepted for smoke tests (experiments with `data.subset`) and with
+    --allow-cpu. Without a CUDA GPU, Ultralytics would silently fall back to the CPU.
+    """
+    choice = (device or "").strip().lower()
+    if choice == "mps" or config.data.subset is not None or allow_cpu:
+        return
+    if choice == "cpu":
+        raise TrainingError(
+            f"refusing to train {config.experiment.name} on the CPU: a full experiment would "
+            "take days. Use a GPU (--device 0), the smoke test "
+            "(configs/train/smoke.yaml), or --allow-cpu if you really mean it."
+        )
+    if not cuda_available():
+        raise TrainingError(
+            "PyTorch sees no CUDA GPU, so training would silently run on the CPU. Install the "
+            "CUDA build of PyTorch (docs/CLASSMATE_GPU_TRAINING_GUIDE.md) and check with "
+            "`roadvision-env --train`; for a CPU smoke test use configs/train/smoke.yaml."
+        )
+
+
 def run_command(settings: Settings, args: argparse.Namespace) -> int:
+    config = load_train_config(Path(args.config), settings.project_root)
+    check_device(args.device, config, args.allow_cpu)
     options = TrainOptions(
         device=args.device,
         workers=args.workers,
         session_hours=args.session_hours,
         restart=args.restart,
+        batch=args.batch,
     )
     try:
         result = run_training(Path(args.config), settings, options)
@@ -47,6 +106,136 @@ def run_command(settings: Settings, args: argparse.Namespace) -> int:
         logger.warning(str(exc))
         return EXIT_PAUSED
     logger.info(f"metrics: {result.metrics_file}")
+    return 0
+
+
+def _read_json(path: Path) -> dict:
+    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+
+
+def compare_command(settings: Settings, args: argparse.Namespace) -> int:
+    """Validation results of finished experiments, best first (the test split stays unused)."""
+    rows, identities = [], set()
+    for config_file in args.config:
+        config = load_train_config(Path(config_file), settings.project_root)
+        run_dir = settings.runs_path / config.experiment.name
+        metrics = _read_json(run_dir / "metrics.json")
+        if not metrics:
+            logger.error(f"{config.experiment.name} has no metrics.json yet (not finished)")
+            return 2
+        dataset = _read_json(run_dir / "dataset.json")
+        subset = (dataset.get("train_subset") or {}).get("selection_sha256")
+        identities.add((dataset.get("manifest_md5"), subset))
+        rows.append((metrics["overall"][args.metric], config, metrics))
+    rows.sort(key=lambda row: row[0], reverse=True)
+
+    header = ("experiment", "weights", "imgsz", "mAP50", "mAP50-95", "P", "R", "MLflow run")
+    print("{:<28} {:<12} {:>5} {:>7} {:>8} {:>6} {:>6}  {}".format(*header))
+    for _, config, metrics in rows:
+        o = metrics["overall"]
+        print(
+            f"{config.experiment.name:<28} {config.model.weights:<12} {config.train.imgsz:>5} "
+            f"{o['mAP50']:>7.4f} {o['mAP50-95']:>8.4f} {o['precision']:>6.3f} "
+            f"{o['recall']:>6.3f}  {metrics['mlflow_run_id']}"
+        )
+    if len(identities) > 1:
+        logger.warning("these runs used different datasets or subsets: not directly comparable")
+    best = rows[0][1]
+    print(f"\nbest on validation {args.metric}: {best.experiment.name} ({best.model.weights})")
+    return 0
+
+
+def evaluate_command(settings: Settings, args: argparse.Namespace) -> int:
+    """Whole-image COCO-style metrics of a trained experiment (sliced inference if tiled)."""
+    outcome = evaluate_experiment(
+        Path(args.config),
+        settings,
+        split=args.split,
+        predictor_factory=default_predictor_factory(args.device, args.batch),
+        save_predictions=args.save_predictions,
+    )
+    print(f"{outcome.metrics_file}")
+    return 0
+
+
+def report_command(settings: Settings, args: argparse.Namespace) -> int:
+    out = resolve_path(Path(args.out), settings.project_root) if args.out else None
+    text, _ = write_report(settings, args.split, out, args.tolerance)
+    print(text)
+    if out is not None:
+        logger.info(f"report written to {out / 'README.md'}")
+    return 0
+
+
+MACHINE_KEYS = ("device", "cuda", "gpu_memory_gb", "cpu", "ram_gb", "platform")
+
+
+def export_runs(settings: Settings, out: Path, experiments: Sequence[str] | None) -> Path:
+    """One zip with run folders and a consistent copy of the MLflow store, to hand back.
+
+    The database is copied with SQLite's backup API, so the export is consistent even if
+    the UI is open. Run IDs are kept; on the receiving machine,
+    ``roadvision-train ui --store <unzipped>/roadvision-export/mlflow`` rewrites the
+    artifact paths.
+    """
+    runs = settings.runs_path
+    if experiments:
+        names = list(experiments)
+    else:
+        names = sorted(
+            p.name for p in runs.glob("*") if (p / STATE_FILE).is_file() and ".old-" not in p.name
+        )
+    missing = [n for n in names if not (runs / n / STATE_FILE).is_file()]
+    if missing or not names:
+        raise TrainingError(f"no run folder for {missing or 'any experiment'} in {runs}")
+    store = LocalStore(settings.mlflow_path)
+    if not store.db_path.is_file():
+        raise TrainingError(f"no MLflow store at {store.path}")
+
+    env = environment_info()
+    summary: dict = {
+        "created_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "machine": {key: env.get(key) for key in MACHINE_KEYS},
+        "experiments": {},
+    }
+    prefix = "roadvision-export"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with (
+        tempfile.TemporaryDirectory() as tmp,
+        zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zf,
+    ):
+        snapshot = Path(tmp) / DB_NAME
+        copy_sqlite(store.db_path, snapshot)
+        zf.write(snapshot, f"{prefix}/mlflow/{DB_NAME}")
+        marker = store.path / "store.json"
+        if marker.is_file():
+            zf.write(marker, f"{prefix}/mlflow/store.json")
+        for path in sorted((store.path / ARTIFACTS_NAME).rglob("*")):
+            if path.is_file():
+                zf.write(path, f"{prefix}/mlflow/{path.relative_to(store.path).as_posix()}")
+        for name in names:
+            run_dir = runs / name
+            for path in sorted(run_dir.rglob("*")):
+                if path.is_file():
+                    zf.write(path, f"{prefix}/runs/{name}/{path.relative_to(run_dir).as_posix()}")
+            state = _read_json(run_dir / STATE_FILE)
+            summary["experiments"][name] = {
+                "mlflow_run_id": state.get("mlflow_run_id"),
+                "status": state.get("status"),
+                "epochs_done": state.get("epochs_done"),
+                "val_overall": _read_json(run_dir / "metrics.json").get("overall"),
+            }
+        zf.writestr(f"{prefix}/export_manifest.json", json.dumps(summary, indent=2) + "\n")
+    return out
+
+
+def export_command(settings: Settings, args: argparse.Namespace) -> int:
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    default = settings.project_root / "exports" / f"roadvision-export-{stamp}.zip"
+    out = resolve_path(Path(args.out), settings.project_root) if args.out else default
+    out = export_runs(settings, out, args.experiments)
+    size_mb = out.stat().st_size / 1e6
+    logger.info(f"export ready: {out} ({size_mb:.1f} MB). Send it to the project owner.")
     return 0
 
 
@@ -76,6 +265,13 @@ def ui_command(settings: Settings, args: argparse.Namespace) -> int:
         return 0
 
 
+def _positive_int(value: str) -> int:
+    number = int(value)
+    if number < 1:
+        raise argparse.ArgumentTypeError(f"must be a positive integer, got {value}")
+    return number
+
+
 def _positive_hours(value: str) -> float:
     hours = float(value)
     if not hours > 0:
@@ -92,6 +288,9 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--device", help="'cpu', '0' (first GPU), ... (default: automatic)")
     run.add_argument("--workers", type=int, help="dataloader workers (default: Ultralytics)")
     run.add_argument(
+        "--batch", type=_positive_int, help="override the batch (e.g. after CUDA out of memory)"
+    )
+    run.add_argument(
         "--session-hours",
         type=_positive_hours,
         help="pause before this session has trained H hours (resume by running again)",
@@ -99,7 +298,43 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument(
         "--restart", action="store_true", help="start over (the old run folder is kept)"
     )
+    run.add_argument(
+        "--allow-cpu", action="store_true", help="accept training a full experiment on the CPU"
+    )
     run.set_defaults(handler=run_command)
+
+    compare = sub.add_parser("compare", help="rank finished experiments by a validation metric")
+    compare.add_argument("--config", nargs="+", required=True, help="experiment YAML files")
+    compare.add_argument(
+        "--metric", default="mAP50-95", choices=["mAP50", "mAP50-95", "precision", "recall", "f1"]
+    )
+    compare.set_defaults(handler=compare_command)
+
+    evaluate = sub.add_parser(
+        "evaluate", help="whole-image metrics per class, size and country (sliced if tiled)"
+    )
+    evaluate.add_argument("--config", required=True, help="experiment YAML of a trained run")
+    evaluate.add_argument("--split", default="val", choices=["val", "test"],
+                          help="val (default) to compare; test only for the final model")  # fmt: skip
+    evaluate.add_argument("--device", help="'0' (first GPU), 'cpu', ...")
+    evaluate.add_argument("--batch", type=_positive_int, help="inference batch")
+    evaluate.add_argument("--save-predictions", action="store_true",
+                          help="also write coco_<split>/predictions.csv.gz")  # fmt: skip
+    evaluate.set_defaults(handler=evaluate_command)
+
+    report = sub.add_parser("report", help="E0-E5 comparison table from the run folders")
+    report.add_argument("--split", default="val", choices=["val", "test"])
+    report.add_argument("--out", help="write README.md and summary.json there")
+    report.add_argument("--tolerance", type=float, default=0.01,
+                        help="mAP50-95 margin for the cheapest-model choice")  # fmt: skip
+    report.set_defaults(handler=report_command)
+
+    export = sub.add_parser("export", help="zip run folders + the MLflow store to hand back")
+    export.add_argument(
+        "--experiments", nargs="+", metavar="NAME", help="default: every run folder"
+    )
+    export.add_argument("--out", help="zip file (default: exports/roadvision-export-<time>.zip)")
+    export.set_defaults(handler=export_command)
 
     for name, handler, text in (
         ("ui", ui_command, "open the MLflow UI on a store"),
@@ -124,7 +359,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     setup_logging(settings.log_level, settings.log_format)
     try:
         return args.handler(settings, args)
-    except (ConfigError, DatasetError, TrainingError, FileNotFoundError) as exc:
+    except (ConfigError, DatasetError, EvaluationError, ReportError, TrainingError, FileNotFoundError) as exc:  # fmt: skip
         logger.error(str(exc))
         return 2
 

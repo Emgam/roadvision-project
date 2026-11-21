@@ -25,6 +25,7 @@ CONFIG = "configs/train/test.yaml"
 def root(harness: Harness, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("ROADVISION_PROJECT_ROOT", str(harness.project.root))
     monkeypatch.setenv("ROADVISION_LOG_LEVEL", "WARNING")
+    monkeypatch.setattr(cli, "cuda_available", lambda: True)  # these tests are not about the GPU
     get_settings.cache_clear()
     return harness.project.root
 
@@ -59,6 +60,7 @@ def test_run_passes_machine_options(root: Path, monkeypatch: pytest.MonkeyPatch)
     ],
 )
 def test_exit_codes(root: Path, monkeypatch: pytest.MonkeyPatch, error: Exception, code: int) -> None:  # fmt: skip
+
     def fail(*args: Any, **kwargs: Any) -> None:
         raise error
 

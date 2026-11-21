@@ -1,7 +1,8 @@
 # data/
 
-Nothing in this folder is committed to Git except this README. Contents are produced
-by the DVC pipeline (`dvc.yaml`) and versioned by the content hashes in `dvc.lock`.
+Nothing in this folder is committed to Git except this README and the small ID lists in
+`subsets/` and `splits/`. Contents are produced by the DVC pipeline (`dvc.yaml`) and
+versioned by the content hashes in `dvc.lock`.
 
 ## Layout
 
@@ -22,7 +23,21 @@ data/
 │   ├── manifest.csv             # per image: split, country, group, original/stored size
 │   ├── images/{train,val,test}/<stem>.jpg
 │   └── labels/{train,val,test}/<stem>.txt
-└── export/                      # `roadvision-data package`: the dataset as one zip, for a cloud GPU
+├── processed/rdd2022_tiles1024/  # `tile` stage: 1024 px tiles of the high-resolution originals
+│   ├── manifest.csv             #   per tile: split, source image, window, kept / cut / dropped boxes
+│   ├── sources.csv              #   per converted image: tiled or not, and why
+│   ├── summary.json             #   settings, counts, source manifest MD5
+│   ├── images/{train,val,test}/<stem>__x<x0>_y<y0>.jpg
+│   └── labels/{train,val,test}/<stem>__x<x0>_y<y0>.txt
+├── subsets/dev50/               # `subset` stage: 50% of the TRAINING images as a list of IDs
+│   ├── selection.csv            #   every training image, its stratum, `selected`, its paths (committed to Git)
+│   ├── summary.json             #   shares per country and class, analyses, SHA-256 of selection.csv
+│   └── report.md                #   the same, readable
+├── splits/p60_20_20/            # `protocols` stage: EXPERIMENTAL 60/20/20 split (committed to Git)
+│   ├── assignment.csv           #   every image: protocol split, main split, leakage group
+│   └── summary.json             #   ratios, counts per split/country/class, leakage audit, split_id
+└── export/                      # `package` / `package_tiles` stages: each dataset as one zip +
+                                 #   .json + .files.md5 (`dvc pull package package_tiles`)
 ```
 
 All paths come from `configs/data.yaml`. The archive cache location is machine-specific

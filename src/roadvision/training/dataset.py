@@ -1,4 +1,4 @@
-"""Which dataset a run trains on: identity for MLflow, and seeded subsets for smoke tests."""
+"""Which dataset a run trains on: identity for MLflow, development subsets, smoke subsets."""
 
 from __future__ import annotations
 
@@ -135,3 +135,149 @@ def make_subset(info: DatasetInfo, subset: SubsetSpec, seed: int, out_dir: Path)
     content = {**lists, "nc": len(info.names), "names": info.names}
     write_text_lf(subset_yaml, yaml.safe_dump(content, sort_keys=False))
     return subset_yaml
+
+
+def make_train_subset(info: DatasetInfo, stems: set[str], out_dir: Path) -> Path:
+    """Dataset YAML training on the images in `stems`, validating/testing on everything.
+
+    The training list holds absolute paths written on THIS machine, so the committed
+    selection (image IDs) works wherever the dataset lives. Validation and test point at
+    the full folders of the original dataset: they are identical in every mode.
+    """
+    manifest = info.root / "manifest.csv"
+    if not manifest.is_file():
+        raise DatasetError(f"{manifest} not found: a subset needs the dataset manifest")
+    with manifest.open(encoding="utf-8", newline="") as handle:
+        train = [r for r in csv.DictReader(handle) if r["split"] == "train" and r["stem"] in stems]
+    if len(train) != len(stems):
+        outside = len(stems) - len(train)
+        raise DatasetError(f"{outside} selected images are not in the training split")
+    spec = yaml.safe_load(info.yaml_path.read_text(encoding="utf-8")) or {}
+    base = Path(spec["path"]) if spec.get("path") else info.root
+    base = base if base.is_absolute() else info.root / base
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    train_list = out_dir / "train.txt"
+    lines = sorted((info.root / r["image"]).resolve().as_posix() for r in train)
+    write_text_lf(train_list, "".join(f"{line}\n" for line in lines))
+    content: dict[str, Any] = {"train": train_list.resolve().as_posix()}
+    for split in ("val", "test"):
+        if spec.get(split):
+            content[split] = (base / spec[split]).resolve().as_posix()
+    content |= {"nc": len(info.names), "names": info.names}
+    subset_yaml = out_dir / "dataset.yaml"
+    write_text_lf(subset_yaml, yaml.safe_dump(content, sort_keys=False))
+    return subset_yaml
+
+
+# --------------------------------------------------------------------------- image lists
+@dataclass(frozen=True)
+class Entry:
+    """One line of an image list: the image, its label, and a stable key for seeded draws."""
+
+    image: Path
+    label: Path
+    key: str
+
+
+@dataclass(frozen=True)
+class ListedDataset:
+    yaml_path: Path
+    lines: dict[str, int]  # images per list, repeats included
+    whole: dict[str, int]  # untiled images per split
+    tiles: dict[str, int]  # tiles per split
+    sampling: dict[str, Any] | None
+
+
+def _rows(path: Path) -> list[dict[str, str]]:
+    if not path.is_file():
+        raise DatasetError(f"{path} not found")
+    with path.open(encoding="utf-8", newline="") as handle:
+        return list(csv.DictReader(handle))
+
+
+def collect_entries(
+    info: DatasetInfo,
+    *,
+    train_stems: set[str] | None = None,
+    tiles_root: Path | None = None,
+    split_of: dict[str, str] | None = None,
+) -> tuple[dict[str, list[Entry]], dict[str, int], dict[str, int]]:
+    """Image entries per split.
+
+    * `train_stems`: keep only these training images (a development subset); the tiles of
+      a tiled training image follow it. Validation and test are always complete.
+    * `tiles_root`: images that were tiled are replaced by their tiles, in the same split.
+    * `split_of`: ``stem -> split`` of an experimental protocol (default: the main split).
+    """
+    rows = _rows(info.root / "manifest.csv")
+    tiled: set[str] = set()
+    tile_rows: list[dict[str, str]] = []
+    if tiles_root is not None:
+        tiled = {r["stem"] for r in _rows(tiles_root / "sources.csv") if r["tiled"] == "true"}
+        tile_rows = _rows(tiles_root / "manifest.csv")
+    entries: dict[str, list[Entry]] = {s: [] for s in ("train", "val", "test")}
+    whole = dict.fromkeys(entries, 0)
+    tiles = dict.fromkeys(entries, 0)
+    for row in rows:
+        stem = row["stem"]
+        split = split_of[stem] if split_of is not None else row["split"]
+        if stem in tiled:
+            continue
+        if split == "train" and train_stems is not None and stem not in train_stems:
+            continue
+        entries[split].append(Entry(info.root / row["image"], info.root / row["label"], stem))
+        whole[split] += 1
+    assert tiles_root is not None or not tile_rows
+    for row in tile_rows:
+        split = row["split"]
+        if split == "train" and train_stems is not None and row["source_stem"] not in train_stems:
+            continue
+        root = tiles_root
+        assert root is not None
+        entries[split].append(Entry(root / row["image"], root / row["label"], row["stem"]))
+        tiles[split] += 1
+    if train_stems is not None:
+        known = {r["stem"] for r in rows if r["split"] == "train"}
+        outside = len(train_stems - known)
+        if outside:
+            raise DatasetError(f"{outside} selected images are not in the training split")
+    return entries, whole, tiles
+
+
+def make_listed_dataset(
+    info: DatasetInfo,
+    entries: dict[str, list[Entry]],
+    out_dir: Path,
+    *,
+    repeats: list[int] | None = None,
+) -> Path:
+    """Write ``train.txt``/``val.txt``/``test.txt`` (absolute paths) and a dataset YAML.
+
+    `repeats` (aligned with ``entries["train"]``) lists an image several times: the
+    training list is resampled, validation and test never are.
+    """
+    out_dir.mkdir(parents=True, exist_ok=True)
+    content: dict[str, Any] = {}
+    for split, items in entries.items():
+        if not items:
+            if split == "test":
+                continue
+            raise DatasetError(f"no {split} images to list")
+        counts = repeats if split == "train" and repeats is not None else [1] * len(items)
+        lines = sorted(
+            entry.image.resolve().as_posix()
+            for entry, n in zip(items, counts, strict=True)
+            for _ in range(n)
+        )
+        path = out_dir / f"{split}.txt"
+        write_text_lf(path, "".join(f"{line}\n" for line in lines))
+        content[split] = path.resolve().as_posix()
+    content |= {"nc": len(info.names), "names": info.names}
+    dataset_yaml = out_dir / "dataset.yaml"
+    write_text_lf(dataset_yaml, yaml.safe_dump(content, sort_keys=False))
+    return dataset_yaml
+
+
+def count_lines(path: Path) -> int:
+    return sum(1 for line in path.read_text(encoding="utf-8").splitlines() if line.strip())

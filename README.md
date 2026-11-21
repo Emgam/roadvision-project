@@ -85,6 +85,7 @@ CI only needs `core` and `dev`, so linting and unit tests never download PyTorch
 ruff check . && black --check .    # lint + format
 pytest                             # unit tests
 roadvision-env                     # environment diagnostic, exit code 0 = ready
+roadvision-env --train             # + what GPU training needs: CUDA GPU (FAIL without), VRAM, CPU, RAM, dataset, DVC remote
 roadvision-env --smoke             # + one real YOLO11n inference and an MLflow round-trip
 roadvision-env --json > env.json   # machine-readable record of the environment
 pytest -m slow                     # + a real 2-epoch YOLO training on CPU (needs the ml group)
@@ -98,7 +99,7 @@ the weight download work on this machine. It says nothing about road-damage perf
 
 ```bash
 dvc config cache.type hardlink,symlink    # once: DVC links files instead of copying ~10 GB
-dvc repro                                 # download -> validate -> convert (re-runs only what changed)
+dvc repro                                 # download -> validate -> convert -> subset, protocols, tile, package(s)
 ```
 
 | Stage | Command | Output |
@@ -106,6 +107,24 @@ dvc repro                                 # download -> validate -> convert (re-
 | `download` | `roadvision-data download` | `data/raw/RDD2022/<country>/train/` from the official figshare archive (size and MD5 verified) |
 | `validate` | `roadvision-data validate` | `data/interim/rdd2022/{images,objects}.csv` + `reports/data/` |
 | `convert` | `roadvision-data convert` | `data/processed/rdd2022_yolo/` (Ultralytics dataset) + `reports/dataset/` |
+| `subset` | `roadvision-data subset` | `data/subsets/dev50/`: a 50% development subset of the **training** images (image IDs + balance report, committed to Git) |
+| `protocols` | `roadvision-data protocols` | `data/splits/p60_20_20/`: an **experimental** 60/20/20 split from the same leakage groups (own `split_id`; the main split is never changed) |
+| `tile` | `roadvision-data tile` | `data/processed/rdd2022_tiles1024/`: 1024 px training tiles of the high-resolution originals, each in its image's split, + `reports/tiling/` |
+| `package` | `roadvision-data package` | `data/export/rdd2022_yolo.zip` + `.json` + `.files.md5`: what a training machine gets with `dvc pull package` |
+| `package_tiles` | `roadvision-data package --tiles` | the same for the tiled dataset (`dvc pull package_tiles`, for E4) |
+
+`roadvision-data verify` proves the dataset on any machine is the approved version: zip MD5
+against `dvc.lock`, manifest and split counts, no near-duplicate group across splits, the
+MD5 of every file, the subsets and the protocols (`verify --tiles` does the same for the
+tiles, and checks that they were cut from this dataset version). Training repeats its fast
+part before every session. `roadvision-data tile-report` previews the box sizes at 640 / 960
+px versus tiles from the converted dataset alone. Details:
+[`docs/DATASET_PREPARATION.md`](docs/DATASET_PREPARATION.md).
+
+The development subset `dev50` keeps half of each country's training images, stratified by
+the rarest class in each image, so rare classes and multi-class images keep their share and
+no class disappears. Validation and test are never subsampled. No image is copied or resized:
+the subset is a list of IDs, turned into an image list at training time.
 
 Every command also runs standalone; `download` and `validate` accept `--countries` for
 quick trials. Downloads resume after interruptions, and the archive is cached in
@@ -140,24 +159,46 @@ because they do not change what is learned.
 
 | File | Experiment |
 |---|---|
-| `yolo11n_baseline.yaml` | **A**: YOLO11n, 640 px, 100 epochs (patience 30), SGD lr0 0.01, Ultralytics' default augmentation |
+| `yolo11n_baseline.yaml` | **E0** (experiment id A): YOLO11n, 640 px, full training split, 100 epochs (patience 30), Ultralytics' default augmentation. The untouched reference. |
+| `E1_yolo11n_640_rfs.yaml` | **E1**: YOLO11n, 640 px, dev50, repeat factor sampling, augmentation `road_damage_v1` |
+| `E2_yolo11s_640_rfs.yaml` | **E2**: as E1 with YOLO11s |
+| `E3_yolo11{n,s}_960_rfs.yaml` | **E3**: the winner of E1/E2 at 960 px |
+| `E4_yolo11{n,s}_tiles1024_rfs.yaml` | **E4**: the winner on 1024 px tiles of the high-resolution (Norway) images |
+| `E5a_*_clspw.yaml`, `E5b_*_unweighted.yaml` | **E5** (optional): loss weighting `cls_pw` instead of RFS, and no balancing |
+| `A1_yolo11n_640_default_aug.yaml` | **A1** (optional): E1 with the default augmentation |
 | `smoke.yaml` | 64 train / 32 val images, 1 epoch at 320 px. It proves the pipeline works on a CPU in minutes. Its metrics mean nothing. |
+
+E1–E5 change one factor at a time, train on the development subset and validate on the
+complete validation split, so they compare with each other
+([`docs/EXPERIMENTS.md`](docs/EXPERIMENTS.md)). Their batch sizes fit a 4 GB GPU without
+mixed precision; `--batch N` overrides the batch on a machine with less memory.
 
 ```bash
 roadvision-train run --config configs/train/smoke.yaml --device cpu --workers 0   # minutes, on any PC
-roadvision-train run --config configs/train/yolo11n_baseline.yaml --device 0       # needs a GPU
+roadvision-gpu train E1 --device 0                                                 # needs a GPU
+roadvision-train evaluate --config configs/train/E1_yolo11n_640_rfs.yaml           # whole-image metrics
+roadvision-train report --out reports/experiments                                  # E0-E5 table ("Pending" until run)
+roadvision-train export                                                            # runs + MLflow store as one zip, to hand back
 roadvision-train ui                                                                # MLflow UI on http://127.0.0.1:5000
 ```
+
+`run` refuses to train on the CPU unless the experiment is a smoke test (or `--allow-cpu`
+is given), and refuses a dataset that `verify` would reject.
 
 `run` trains, then evaluates `best.pt` on the validation split. It logs everything to one
 MLflow run in the local store `mlflow/` (SQLite database and artifacts):
 
-- **Parameters:** every value of the experiment file, the config file's SHA-256, the dataset identity (DVC hash, manifest MD5, image counts, classes), the git commit, and the Python, PyTorch and Ultralytics versions.
-- **Per-epoch metrics:** train losses, learning rates, validation precision, recall, F1, mAP50, mAP50-95, and epoch time.
-- **Final metrics (`final/...`):** overall and per-class precision, recall, F1, AP50 and AP50-95; latency (ms/image) and FPS on the training machine; model size, parameters and GFLOPs; training duration; best epoch.
+- **Parameters:** every value of the experiment file, the config file's SHA-256, the dataset identity (DVC hash, manifest MD5, image counts, classes, mode, `split_id`, tiles), the class balancing and its repeat factors, the git commit, and the Python, PyTorch and Ultralytics versions.
+- **Per-epoch metrics:** train losses, learning rates, validation precision, recall, F1, mAP50, mAP50-95, epoch time and peak GPU memory.
+- **Final metrics (`final/...`):** overall and per-class precision, recall, F1, AP50 and AP50-95; latency (ms/image) and FPS on the training machine; model size, parameters and GFLOPs; training duration; best epoch; peak GPU memory. The stopping reason is a tag.
 - **Artifacts:** `best.pt`, the experiment file, `results.csv`, the training plots, the confusion matrix and PR curves, and `metrics.json`.
 
-The test split is not used here. It is kept for the final evaluation (Phase 6).
+The test split is not used here. It is kept for the final evaluation.
+
+`roadvision-train evaluate` scores a trained experiment on whole validation images with
+the project's COCO-style evaluator (per class, per size bucket, per country, measured
+latency). It uses sliced inference over the training windows for tiled experiments, so E4
+is compared on the same images as the others.
 
 Running the same command again is always safe. The state of the run folder
 (`runs/<experiment>/roadvision_run.json`) decides what happens:
@@ -173,6 +214,23 @@ A config file that changed since the run started is refused, so a run never mixe
 configurations. `--session-hours H` stops cleanly after the last epoch that fits in H
 hours. The checkpoint stays resumable (exit code 3). This is how training continues
 across Kaggle's 12-hour sessions.
+
+### Training on another computer with a GPU
+
+[`docs/CLASSMATE_GPU_TRAINING_GUIDE.md`](docs/CLASSMATE_GPU_TRAINING_GUIDE.md) takes a fresh
+clone to running experiments, with Windows PowerShell and Linux commands. Everything goes
+through `roadvision-gpu`:
+
+1. `pip install -e ".[train]" -c constraints/train.txt` (after the CUDA build of PyTorch);
+2. `roadvision-gpu check`: Python, CUDA, GPU, DVC remote, dataset;
+3. `roadvision-gpu pull --tiles`: `dvc pull` of the packaged datasets from the shared remote (a
+   Google Drive folder, set per machine in `.dvc/config.local`, never committed), restore,
+   verify;
+4. `roadvision-gpu train E1` … `E4`, `roadvision-gpu evaluate E1` …, `roadvision-gpu report`;
+5. `roadvision-gpu export` to send the runs and their MLflow store back
+   ([`docs/HANDOFF.md`](docs/HANDOFF.md)).
+
+How the data is prepared and shared: [`docs/DATASET_PREPARATION.md`](docs/DATASET_PREPARATION.md).
 
 ### Training on Colab or Kaggle
 
@@ -236,15 +294,19 @@ Class map, which is fixed for the lifetime of the project:
 
 ```
 roadvision/
-├── configs/            # versioned YAML configuration (data.yaml, train/*.yaml)
-├── data/               # DVC-managed; see data/README.md (nothing here goes to Git)
+├── configs/            # versioned YAML configuration (data.yaml, train/*.yaml: E0-E5, A1, smoke)
+├── constraints/        # train.txt: pinned Ultralytics / MLflow versions
+├── data/               # DVC-managed; see data/README.md (only ID lists go to Git)
+├── docs/               # classmate GPU guide, dataset preparation, experiments, handoff
 ├── models/             # DVC-managed weights; see models/README.md
 ├── notebooks/          # train_colab.ipynb: the training command on Colab / Kaggle GPUs
 ├── reports/data/       # validation report, statistics and figures (committed)
 ├── reports/dataset/    # split report and annotated samples (committed)
+├── reports/tiling/     # tiling report and box-size comparison (committed, `tile` stage)
 ├── src/roadvision/     # Python package (import roadvision)
-│   ├── data/           # download, validation, statistics, VOC→YOLO, split (Phases 2-3)
-│   ├── training/       # training + MLflow tracking                        (Phases 4-5)
+│   ├── data/           # download, validation, VOC→YOLO, split, subsets, protocols, tiling
+│   ├── training/       # training, sampling, MLflow tracking, whole-image evaluation, report
+│   ├── gpu.py          # `roadvision-gpu`: one command for a training machine
 │   ├── models/         # evaluation, ONNX export, benchmarks               (Phases 6-7)
 │   └── utils/          # paths, settings, config, logging, env diagnostic  (Phase 1)
 ├── tests/              # pytest suite for src/ (synthetic data, no download needed)
@@ -268,7 +330,9 @@ imports as `roadvision.*` instead of the ambiguous `src.*`.
   `.env`, and `tests/test_gitignore.py` enforces this.
 - Data is versioned by the DVC pipeline. Raw data is the output of the `download` stage,
   so any machine can rebuild it from the official source, and `dvc.lock` proves the
-  result is identical. Selected checkpoints and ONNX models are versioned with DVC.
+  result is identical. Training machines get the packaged dataset from the DVC remote
+  (`dvc pull package`) instead. Selected checkpoints and ONNX models will be versioned with
+  DVC; training checkpoints travel with their MLflow run (`roadvision-train export`).
 
 ## Licensing notes
 

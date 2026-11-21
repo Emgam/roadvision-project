@@ -1,5 +1,9 @@
-# DVC pipeline: download -> validate -> convert.
+# DVC pipeline: download -> validate -> convert -> subset, protocols, package;
+#                                    convert + download -> tile -> package_tiles.
 # Run everything with `dvc repro`, or up to one stage with e.g. `dvc repro validate`.
+# A training machine needs only the packaged outputs: `dvc pull package package_tiles`
+# (see docs/CLASSMATE_GPU_TRAINING_GUIDE.md). The remote is configured per machine in
+# .dvc/config.local (never committed): `dvc remote add --local -d gdrive <folder>`.
 # Paths mirror configs/data.yaml (tests/test_dvc_pipeline.py keeps them in sync).
 # Stages are re-run only when a listed dependency or parameter changes.
 
@@ -66,3 +70,84 @@ stages:
       - data/processed/rdd2022_yolo
       - reports/dataset:
           cache: false
+
+  subset:
+    # Converted dataset -> development subsets of the TRAINING split (lists of image IDs,
+    # committed to Git; val/test are never subsampled). See `subsets` in configs/data.yaml.
+    cmd: python -m roadvision.data.cli subset
+    deps:
+      - data/processed/rdd2022_yolo
+      - src/roadvision/data/subset.py
+      - src/roadvision/data/analysis.py
+    params:
+      - configs/data.yaml:
+          - subsets
+          - subsets_dir
+    outs:
+      - data/subsets:
+          cache: false
+
+  protocols:
+    # Converted dataset -> EXPERIMENTAL alternative splits (e.g. 60/20/20), built from the same
+    # leakage groups as the main split. Assignments of image IDs, committed to Git; the main
+    # 80/10/10 split is never changed. See `protocols` in configs/data.yaml.
+    cmd: python -m roadvision.data.cli protocols
+    deps:
+      - data/processed/rdd2022_yolo
+      - src/roadvision/data/protocols.py
+      - src/roadvision/data/analysis.py
+      - src/roadvision/data/split.py
+    params:
+      - configs/data.yaml:
+          - protocols
+          - protocols_dir
+          - countries
+    outs:
+      - data/splits:
+          cache: false
+
+  tile:
+    # Raw originals + converted split -> training tiles of the high-resolution images (E4),
+    # each tile in its image's split and leakage group. Needs the raw dataset (`download`).
+    # The committed report compares box sizes at 640 / 960 with the tiled input.
+    cmd: python -m roadvision.data.cli tile
+    deps:
+      - data/raw/RDD2022
+      - data/processed/rdd2022_yolo
+      - src/roadvision/data/tiling.py
+      - src/roadvision/data/analysis.py
+    params:
+      - configs/data.yaml:
+          - tiling
+          - layout
+          - validation
+    outs:
+      - data/processed/rdd2022_tiles1024
+      - reports/tiling:
+          cache: false
+
+  package_tiles:
+    # Tiled dataset -> ONE deterministic zip + sidecars, like `package`.
+    cmd: python -m roadvision.data.cli package --tiles
+    deps:
+      - data/processed/rdd2022_tiles1024
+      - src/roadvision/data/package.py
+      - src/roadvision/training/dataset.py
+    outs:
+      - data/export/rdd2022_tiles1024.zip
+      - data/export/rdd2022_tiles1024.zip.json
+      - data/export/rdd2022_tiles1024.files.md5
+
+  package:
+    # Converted dataset -> ONE deterministic zip + sidecar (MD5s, identity) + per-file
+    # checksums. Another machine gets these three files with `dvc pull package`, much faster
+    # than 76,768 separate files, then runs `roadvision-data restore` and `verify`.
+    cmd: python -m roadvision.data.cli package
+    deps:
+      - data/processed/rdd2022_yolo
+      - src/roadvision/data/package.py
+      - src/roadvision/training/dataset.py
+    outs:
+      - data/export/rdd2022_yolo.zip
+      - data/export/rdd2022_yolo.zip.json
+      - data/export/rdd2022_yolo.files.md5

@@ -12,6 +12,7 @@ from roadvision.data import cli
 from roadvision.data.package import (
     SIDECAR_NAME,
     PackageError,
+    checksums_path,
     file_md5,
     package_dataset,
     restore_dataset,
@@ -43,6 +44,11 @@ def test_package_and_restore_round_trip(project: YoloProject, tmp_path: Path) ->
     assert info.md5 == file_md5(archive)
     assert info.size_bytes == archive.stat().st_size
     record = json.loads(sidecar_path(archive).read_text(encoding="utf-8"))
+    assert record.pop("checksums") == {
+        "file": "rdd2022_yolo.files.md5",
+        "md5": file_md5(checksums_path(archive)),
+        "files": info.files,
+    }
     assert record == {
         "archive": "rdd2022_yolo.zip",
         "size_bytes": info.size_bytes,

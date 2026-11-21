@@ -50,6 +50,8 @@ def test_fresh_run_trains_evaluates_and_finishes(harness: Harness) -> None:
         "best_epoch": 2,  # fitness 0.10, 0.30, 0.20: epoch 2 was saved as best.pt
         "train_seconds": EPOCHS * harness.world.epoch_seconds,
         "sessions": 1,
+        "stopping_reason": "max_epochs",  # all epochs ran (no early stopping)
+        "gpu_mem_peak_gb": 0.0,  # no CUDA in the tests
     }
 
 
@@ -65,6 +67,7 @@ def test_training_receives_exactly_the_experiment_settings(harness: Harness) -> 
     assert call == {
         **expected,
         "plots": True,
+        "cls_pw": 0.0,  # supported since Ultralytics 8.4.68; 0 = no class weights
         "data": str(harness.project.dataset_yaml),
         "save_dir": str(harness.run_dir),
         "device": "0",
@@ -164,7 +167,7 @@ def test_results_weights_and_setup_are_logged_as_artifacts(harness: Harness) -> 
         "evaluation/val/confusion_matrix.png",
     } <= artifacts
     assert f"training/{STATE_FILE}" not in artifacts
-    assert not any(a.endswith("last.pt") for a in artifacts)
+    assert "weights/last.pt" in artifacts  # both checkpoints travel with the run
 
 
 def test_albumentations_off_is_passed_as_an_empty_pipeline(harness: Harness) -> None:
@@ -426,8 +429,10 @@ def test_real_mlflow_store_records_an_interrupted_and_resumed_run(harness: Harne
         assert sorted((m.step, m.value) for m in history) == [(1, 0.10), (2, 0.30), (3, 0.20)]
         assert run.data.metrics["final/val/AP50/D20"] == 0.40
         assert run.data.metrics["final/best_epoch"] == 2
-    local = MlflowClient(tracking_uri=LocalStore(settings.mlflow_path).tracking_uri)
-    assert [f.path for f in local.list_artifacts(result.run_id, "weights")] == ["weights/best.pt"]
+        local = MlflowClient(tracking_uri=LocalStore(settings.mlflow_path).tracking_uri)
+        artifacts = [f.path for f in local.list_artifacts(result.run_id, "weights")]
+        assert "weights/best.pt" in artifacts
+        assert "weights/last.pt" in artifacts
     evaluation = {f.path for f in local.list_artifacts(result.run_id, "evaluation/val")}
     assert "evaluation/val/confusion_matrix.png" in evaluation
     (experiment,) = [e for e in local.search_experiments() if e.name == "roadvision"]

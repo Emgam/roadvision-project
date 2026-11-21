@@ -14,7 +14,10 @@ from __future__ import annotations
 import json
 import logging
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any, TextIO
 
 from roadvision.utils.settings import LogFormat, LogLevel
@@ -83,3 +86,24 @@ def setup_logging(
 def get_logger(name: str) -> logging.Logger:
     """Return a module logger; call :func:`setup_logging` once at program start."""
     return logging.getLogger(name)
+
+
+@contextmanager
+def log_to_file(path: Path, loggers: tuple[str, ...] = ("", "ultralytics")) -> Iterator[Path]:
+    """Also write log records to `path` (appended) while the block runs.
+
+    Used for the training log kept in each run folder and logged to MLflow. Besides the
+    root logger it attaches to Ultralytics' own logger, which does not propagate.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handler = logging.FileHandler(path, mode="a", encoding="utf-8")
+    handler.setFormatter(ConsoleFormatter())
+    targets = [logging.getLogger(name) for name in loggers]
+    for target in targets:
+        target.addHandler(handler)
+    try:
+        yield path
+    finally:
+        for target in targets:
+            target.removeHandler(handler)
+        handler.close()

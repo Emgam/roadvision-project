@@ -1,0 +1,112 @@
+{
+  "name": "p60_20_20",
+  "split_id": "protocol_p60_20_20_seed42",
+  "experimental": true,
+  "note": "never compare metrics on this protocol with runs on the main split (main_80_10_10_seed42)",
+  "ratios": {
+    "train": 0.6,
+    "val": 0.2,
+    "test": 0.2
+  },
+  "seed": 42,
+  "source": {
+    "dataset": "rdd2022_yolo",
+    "manifest_md5": "33d87c1e5d89a39ec47d903466585882"
+  },
+  "assignment_file": "assignment.csv",
+  "assignment_sha256": "a952f64f1a4fa310d79296ccd1e54c7c019ca0f7388aa054016ed376ecdb2054",
+  "splits": {
+    "train": {
+      "images": 23026,
+      "objects": 33000,
+      "background_images": 8567,
+      "image_share": 0.5999
+    },
+    "val": {
+      "images": 7680,
+      "objects": 10998,
+      "background_images": 3157,
+      "image_share": 0.2001
+    },
+    "test": {
+      "images": 7677,
+      "objects": 11008,
+      "background_images": 2892,
+      "image_share": 0.2
+    }
+  },
+  "images_by_country": {
+    "China_Drone": {
+      "train": 1440,
+      "val": 481,
+      "test": 480
+    },
+    "China_MotorBike": {
+      "train": 1186,
+      "val": 396,
+      "test": 395
+    },
+    "Czech": {
+      "train": 1697,
+      "val": 566,
+      "test": 566
+    },
+    "India": {
+      "train": 4622,
+      "val": 1541,
+      "test": 1541
+    },
+    "Japan": {
+      "train": 6303,
+      "val": 2102,
+      "test": 2101
+    },
+    "Norway": {
+      "train": 4896,
+      "val": 1633,
+      "test": 1632
+    },
+    "United_States": {
+      "train": 2882,
+      "val": 961,
+      "test": 962
+    }
+  },
+  "objects_by_class": {
+    "longitudinal_crack": {
+      "train": 15606,
+      "val": 5202,
+      "test": 5208
+    },
+    "transverse_crack": {
+      "train": 7099,
+      "val": 2365,
+      "test": 2366
+    },
+    "alligator_crack": {
+      "train": 6369,
+      "val": 2123,
+      "test": 2124
+    },
+    "pothole": {
+      "train": 3926,
+      "val": 1308,
+      "test": 1310
+    }
+  },
+  "from_main_split": {
+    "test->test": 1098,
+    "test->train": 2082,
+    "test->val": 660,
+    "train->test": 5596,
+    "train->train": 19601,
+    "train->val": 5506,
+    "val->test": 983,
+    "val->train": 1343,
+    "val->val": 1514
+  },
+  "leakage_audit": {
+    "groups_spanning_splits": 0
+  },
+  "groups": 35553
+}

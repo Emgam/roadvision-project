@@ -1,0 +1,11 @@
+# Exact versions for training machines, used as a pip constraints file:
+#   pip install -e ".[train]" -c constraints/train.txt
+#
+# They are the versions run A_yolo11n_baseline (MLflow bae68d7d...) trained with on Colab.
+# - Same MLflow everywhere: a newer MLflow can migrate the SQLite store so that an older
+#   one refuses to open it.
+# - Same Ultralytics everywhere: results of different experiments stay comparable.
+# PyTorch is NOT pinned here: install the CUDA build that matches your NVIDIA driver from
+# https://pytorch.org/get-started/locally/ before this file (every run logs its version).
+ultralytics==8.4.213
+mlflow==3.18.0

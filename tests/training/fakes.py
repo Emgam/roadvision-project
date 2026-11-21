@@ -26,13 +26,15 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import yaml
+
 from .builders import NAMES
 
 TRAIN_KEYS = {
     "epochs", "patience", "imgsz", "batch", "optimizer", "lr0", "lrf", "momentum",
     "weight_decay", "warmup_epochs", "cos_lr", "close_mosaic", "seed", "deterministic",
     "amp", "plots", "hsv_h", "hsv_s", "hsv_v", "degrees", "translate", "scale", "shear",
-    "perspective", "flipud", "fliplr", "mosaic", "mixup", "copy_paste",
+    "perspective", "flipud", "fliplr", "mosaic", "mixup", "copy_paste", "cls_pw",
 }  # fmt: skip
 MACHINE_KEYS = {"data", "device", "workers", "save_dir", "augmentations"}
 RESUME_ALLOWED = {"imgsz", "batch", "device", "close_mosaic", "augmentations", "workers",
@@ -61,6 +63,8 @@ class World:
     interrupt_at_epoch: int | None = None  # KeyboardInterrupt during this (1-based) epoch
     fail_at_epoch: int | None = None  # RuntimeError during this epoch
     fail_val: bool = False
+    early_stop_at_epoch: int | None = None  # patience runs out after this (1-based) epoch
+    deduplicate_lists: bool = False  # a hypothetical Ultralytics that drops repeated lines
     models: list[FakeYOLO] = field(default_factory=list)
     train_calls: list[dict[str, Any]] = field(default_factory=list)
     val_calls: list[dict[str, Any]] = field(default_factory=list)
@@ -73,9 +77,36 @@ class World:
         return model
 
 
+@dataclass
+class FakeDataset:
+    images: list[str]
+
+    def __len__(self) -> int:
+        return len(self.images)
+
+
+@dataclass
+class FakeLoader:
+    dataset: FakeDataset
+
+
+def load_train_images(data_yaml: str, deduplicate: bool) -> list[str]:
+    """What ``BaseDataset.get_img_files`` reads: every line of a list, or a folder's images."""
+    spec = yaml.safe_load(Path(data_yaml).read_text(encoding="utf-8"))
+    train = Path(spec["train"])
+    if not train.is_absolute():
+        train = Path(data_yaml).parent / train
+    if train.is_file():
+        images = [line for line in train.read_text(encoding="utf-8").splitlines() if line]
+    else:
+        images = sorted(str(p) for p in train.glob("*.jpg"))
+    return sorted(set(images)) if deduplicate else sorted(images)
+
+
 class FakeTrainer:
     def __init__(self, callbacks: dict[str, list[Callable[[Any], None]]]) -> None:
         self.callbacks = callbacks
+        self.train_loader: FakeLoader | None = None
         self.epoch = 0
         self.epochs = 0
         self.stop = False
@@ -138,6 +169,8 @@ class FakeYOLO:
         )
         trainer = FakeTrainer(callbacks)
         trainer.epochs, trainer.best_fitness = args["epochs"], best
+        images = load_train_images(str(args["data"]), self.world.deduplicate_lists)
+        trainer.train_loader = FakeLoader(FakeDataset(images))
 
         def fire(event: str) -> None:
             self.world.events.append((event, trainer.epoch))
@@ -162,7 +195,9 @@ class FakeYOLO:
             trainer.fitness = fitness
             if trainer.best_fitness is None or trainer.best_fitness < fitness:
                 trainer.best_fitness = fitness
-            trainer.stop = epoch + 1 >= trainer.epochs
+            trainer.stop = (
+                epoch + 1 >= trainer.epochs or self.world.early_stop_at_epoch == epoch + 1
+            )
             _append_results(save_dir / "results.csv", epoch, trainer.metrics)
             checkpoint = {"epoch": epoch, "optimizer": "sgd-state", "train_args": args}
             checkpoint["best_fitness"] = trainer.best_fitness

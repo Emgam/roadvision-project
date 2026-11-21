@@ -213,3 +213,195 @@ stages:
       md5: 078e617945bbd4a2542c7844cd67a2cf.dir
       size: 2099368
       nfiles: 11
+  subset:
+    cmd: python -m roadvision.data.cli subset
+    deps:
+    - path: data/processed/rdd2022_yolo
+      hash: md5
+      md5: 23c3f57830157d7ed14a613e4e58025b.dir
+      size: 4714085764
+      nfiles: 76768
+    - path: src/roadvision/data/analysis.py
+      hash: md5
+      md5: 0fc7003fae46d1f0fcb7720259bb452c
+      size: 9940
+    - path: src/roadvision/data/subset.py
+      hash: md5
+      md5: f47560a626648e3f8a153afbfc54fe93
+      size: 18162
+    params:
+      configs/data.yaml:
+        subsets:
+          dev50:
+            fraction: 0.5
+            seed: 42
+        subsets_dir: data/subsets
+    outs:
+    - path: data/subsets
+      hash: md5
+      md5: 4cf6ae5c3c52e93a88ff057815338e94.dir
+      size: 3894586
+      nfiles: 3
+  protocols:
+    cmd: python -m roadvision.data.cli protocols
+    deps:
+    - path: data/processed/rdd2022_yolo
+      hash: md5
+      md5: 23c3f57830157d7ed14a613e4e58025b.dir
+      size: 4714085764
+      nfiles: 76768
+    - path: src/roadvision/data/analysis.py
+      hash: md5
+      md5: 0fc7003fae46d1f0fcb7720259bb452c
+      size: 9940
+    - path: src/roadvision/data/protocols.py
+      hash: md5
+      md5: 4ae3d56536f221a7514a980292ebe8b8
+      size: 7337
+    - path: src/roadvision/data/split.py
+      hash: md5
+      md5: cd4c18adde0619c66581d2130de3596f
+      size: 13090
+    params:
+      configs/data.yaml:
+        countries:
+          China_Drone: 2401
+          China_MotorBike: 1977
+          Czech: 2829
+          India: 7706
+          Japan: 10506
+          Norway: 8161
+          United_States: 4805
+        protocols:
+          p60_20_20:
+            train: 0.6
+            val: 0.2
+            test: 0.2
+            seed: 42
+        protocols_dir: data/splits
+    outs:
+    - path: data/splits
+      hash: md5
+      md5: 86cb5126cf629cf7f000e5027982c27d.dir
+      size: 3119650
+      nfiles: 2
+  tile:
+    cmd: python -m roadvision.data.cli tile
+    deps:
+    - path: data/processed/rdd2022_yolo
+      hash: md5
+      md5: 23c3f57830157d7ed14a613e4e58025b.dir
+      size: 4714085764
+      nfiles: 76768
+    - path: data/raw/RDD2022
+      hash: md5
+      md5: bf29f876b122acefb4c98493261ae14c.dir
+      size: 11095155101
+      nfiles: 76770
+    - path: src/roadvision/data/analysis.py
+      hash: md5
+      md5: 0fc7003fae46d1f0fcb7720259bb452c
+      size: 9940
+    - path: src/roadvision/data/tiling.py
+      hash: md5
+      md5: 1f292627c77777679a605ae3d89740c5
+      size: 26783
+    params:
+      configs/data.yaml:
+        layout:
+          images: train/images
+          annotations: train/annotations/xmls
+        tiling:
+          output_dir: data/processed/rdd2022_tiles1024
+          report_dir: reports/tiling
+          tile_size: 1024
+          overlap: 0.2
+          size_tolerance: 0.05
+          source_scale: 0.5
+          require_small_boxes: false
+          small_box_px: 8
+          reference_imgsz: 640
+          min_area_ratio: 0.2
+          min_box_px: 2
+          empty_tile_fraction: 0.1
+          seed: 42
+          jpeg_quality: 95
+          compare_imgsz:
+          - 640
+          - 960
+        validation:
+          tiny_box_side_px: 4
+          analysis_imgsz:
+          - 640
+          - 1024
+          - 1280
+          small_after_resize_px: 8
+    outs:
+    - path: data/processed/rdd2022_tiles1024
+      hash: md5
+      md5: 61d5137cec56c13224df94a825fd6acf.dir
+      size: 3087363834
+      nfiles: 18296
+    - path: reports/tiling
+      hash: md5
+      md5: a77b55f980f110f9a6029f08acc627e2.dir
+      size: 28156
+      nfiles: 4
+  package:
+    cmd: python -m roadvision.data.cli package
+    deps:
+    - path: data/processed/rdd2022_yolo
+      hash: md5
+      md5: 23c3f57830157d7ed14a613e4e58025b.dir
+      size: 4714085764
+      nfiles: 76768
+    - path: src/roadvision/data/package.py
+      hash: md5
+      md5: 6e50767625f06c34c608361efa531482
+      size: 6775
+    - path: src/roadvision/training/dataset.py
+      hash: md5
+      md5: b368e5756da3b81c22f695b86e816fc1
+      size: 11209
+    outs:
+    - path: data/export/rdd2022_yolo.files.md5
+      hash: md5
+      md5: 28e00bb086937af007c9ee9457f8514a
+      size: 5051690
+    - path: data/export/rdd2022_yolo.zip
+      hash: md5
+      md5: b9109819fcc57e5dc70a3e6107700750
+      size: 4728806559
+    - path: data/export/rdd2022_yolo.zip.json
+      hash: md5
+      md5: df0656fe1ce6c27fb56f039de064e4bd
+      size: 476
+  package_tiles:
+    cmd: python -m roadvision.data.cli package --tiles
+    deps:
+    - path: data/processed/rdd2022_tiles1024
+      hash: md5
+      md5: 61d5137cec56c13224df94a825fd6acf.dir
+      size: 3087363834
+      nfiles: 18296
+    - path: src/roadvision/data/package.py
+      hash: md5
+      md5: 6e50767625f06c34c608361efa531482
+      size: 6775
+    - path: src/roadvision/training/dataset.py
+      hash: md5
+      md5: b368e5756da3b81c22f695b86e816fc1
+      size: 11209
+    outs:
+    - path: data/export/rdd2022_tiles1024.files.md5
+      hash: md5
+      md5: 5b51984b9104bca4ca0c9ba92a0990ce
+      size: 1451473
+    - path: data/export/rdd2022_tiles1024.zip
+      hash: md5
+      md5: 109d11cd60e508310b10d397c604065e
+      size: 3091544478
+    - path: data/export/rdd2022_tiles1024.zip.json
+      hash: md5
+      md5: d15d922f103c5b41fb0c9a7d9e08c01e
+      size: 553

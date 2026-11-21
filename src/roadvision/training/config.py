@@ -19,6 +19,7 @@ from pydantic import (
     ValidationError,
     field_serializer,
     field_validator,
+    model_validator,
 )
 
 from roadvision.utils.config import ConfigError, load_yaml
@@ -53,14 +54,68 @@ class SubsetSpec(_StrictModel):
     val: PositiveInt
 
 
+class SamplingSpec(_StrictModel):
+    """How often each training image is drawn per epoch. Annotations are never changed.
+
+    ``repeat_factor`` is Repeat Factor Sampling (Gupta et al., LVIS, CVPR 2019): with
+    ``f(c)`` the share of training images containing class ``c``, the class repeat factor
+    is ``r(c) = max(1, sqrt(threshold / f(c)))`` and an image is listed
+    ``r(i) = max over its classes of r(c)`` times (capped at ``max_repeat``; the fractional
+    part is a seeded, deterministic draw). Classes more frequent than ``threshold`` are not
+    oversampled; background images are listed once.
+    """
+
+    strategy: Literal["none", "repeat_factor"] = "none"
+    threshold: float = Field(default=0.25, gt=0, le=1)
+    max_repeat: float = Field(default=3.0, ge=1, le=10)
+
+
 class DataSpec(_StrictModel):
     dataset: Path = Field(description="Ultralytics dataset.yaml, relative to the project root")
     subset: SubsetSpec | None = None
+    train_subset: str | None = Field(
+        default=None,
+        pattern=r"^[A-Za-z0-9_]+$",
+        description="development subset of the training split (a name under `subsets` in "
+        "configs/data.yaml, e.g. dev50); validation and test stay complete. null = full",
+    )
+    tiles: Path | None = Field(
+        default=None,
+        description="tiled dataset folder (`tile` stage): its tiles replace the tiled images; "
+        "every other image is used whole. null = no tiling",
+    )
+    split_protocol: str | None = Field(
+        default=None,
+        pattern=r"^[A-Za-z0-9_]+$",
+        description="EXPERIMENTAL alternative split (a name under `protocols` in "
+        "configs/data.yaml). null = the main split",
+    )
+    sampling: SamplingSpec = Field(default_factory=SamplingSpec)
 
-    @field_serializer("dataset")
-    def _posix(self, value: Path) -> str:
+    @field_serializer("dataset", "tiles")
+    def _posix(self, value: Path | None) -> str | None:
         # Logged as an MLflow parameter: identical on Windows, Linux and Colab.
-        return value.as_posix()
+        return value.as_posix() if value is not None else None
+
+    @model_validator(mode="after")
+    def _one_kind_of_subset(self) -> DataSpec:
+        if self.subset is not None and self.train_subset is not None:
+            raise ValueError("use either `subset` (smoke test) or `train_subset`, not both")
+        if self.split_protocol is not None and (self.train_subset or self.tiles):
+            raise ValueError(
+                "`split_protocol` cannot be combined with `train_subset` or `tiles`: both "
+                "are defined on the main split"
+            )
+        if self.subset is not None and (self.tiles or self.split_protocol):
+            raise ValueError("a smoke `subset` cannot be combined with `tiles` or a protocol")
+        return self
+
+    @property
+    def mode(self) -> str:
+        """``full``, ``development:<subset>`` or ``smoke`` (logged as ``dataset.mode``)."""
+        if self.subset is not None:
+            return "smoke"
+        return f"development:{self.train_subset}" if self.train_subset else "full"
 
 
 class TrainSpec(_StrictModel):
@@ -80,6 +135,9 @@ class TrainSpec(_StrictModel):
     deterministic: bool
     amp: bool
     plots: bool = True
+    # Ultralytics >= 8.4.68 (pinned 8.4.213): inverse-frequency class weights in the
+    # classification loss, normalised to a mean of 1.0; 0 = off (the default), 1 = full.
+    cls_pw: float = Field(default=0.0, ge=0, le=1)
 
     @field_validator("imgsz")
     @classmethod
@@ -117,6 +175,23 @@ class TrainConfig(_StrictModel):
     data: DataSpec
     train: TrainSpec
     augmentation: AugmentationSpec
+
+    @model_validator(mode="after")
+    def _one_rebalancing(self) -> TrainConfig:
+        """Oversampling and loss weighting both correct the same imbalance: never both."""
+        if self.data.sampling.strategy != "none" and self.train.cls_pw > 0:
+            raise ValueError(
+                "use either `data.sampling` (repeat factor sampling) or `train.cls_pw` (loss "
+                "weights), not both: together they would correct the imbalance twice"
+            )
+        return self
+
+    @property
+    def balancing(self) -> str:
+        """``none``, ``repeat_factor`` or ``cls_pw=<value>`` (logged as ``train.balancing``)."""
+        if self.data.sampling.strategy != "none":
+            return self.data.sampling.strategy
+        return f"cls_pw={self.train.cls_pw:g}" if self.train.cls_pw > 0 else "none"
 
     def ultralytics_args(self) -> dict[str, Any]:
         """Keyword arguments for ``YOLO.train`` that come from this experiment file."""

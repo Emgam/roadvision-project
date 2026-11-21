@@ -82,7 +82,9 @@ def test_flat_params_cover_every_setting() -> None:
         params["data.dataset"] == "data/processed/rdd2022_yolo/dataset.yaml"
     )  # "/" on Windows too
     counted = sum(len(v) for k, v in raw().items() if k in ("train", "augmentation"))
-    assert sum(k.startswith(("train.", "augmentation.")) for k in params) == counted + 1  # +plots
+    assert (
+        sum(k.startswith(("train.", "augmentation.")) for k in params) == counted + 2
+    )  # +plots, cls_pw
 
 
 def test_config_hash_follows_the_file_content(tmp_path: Path) -> None:

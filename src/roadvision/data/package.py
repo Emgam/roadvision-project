@@ -3,13 +3,14 @@
 The zip is deterministic (sorted entries, fixed timestamps, no compression: JPEGs do not
 compress), so packaging the same dataset twice gives the same MD5. A sidecar
 ``<archive>.json`` records that MD5; :func:`restore_dataset` checks it before extracting.
+A second file, ``<name>.files.md5`` (``md5sum`` format), lists the MD5 of every file of
+the dataset, so ``roadvision-data verify`` can prove an unpacked copy is unmodified.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
-import shutil
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -50,6 +51,21 @@ def sidecar_path(archive: Path) -> Path:
     return archive.with_name(archive.name + ".json")
 
 
+def checksums_path(archive: Path) -> Path:
+    """``data/export/rdd2022_yolo.zip`` -> ``data/export/rdd2022_yolo.files.md5``."""
+    return archive.with_name(f"{archive.stem}.files.md5")
+
+
+def read_checksums(path: Path) -> dict[str, str]:
+    """``relative path -> md5`` from an ``md5sum``-style file."""
+    entries = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.strip():
+            md5, relative = line.split("  ", 1)
+            entries[relative] = md5
+    return entries
+
+
 def package_dataset(dataset_root: Path, archive: Path, identity: dict[str, Any]) -> PackageInfo:
     """Zip `dataset_root` (as ``<root name>/...``) and write ``<archive>.json``."""
     if not (dataset_root / "dataset.yaml").is_file():
@@ -62,19 +78,26 @@ def package_dataset(dataset_root: Path, archive: Path, identity: dict[str, Any])
     archive.parent.mkdir(parents=True, exist_ok=True)
     partial = archive.with_name(archive.name + ".part")
     prefix = dataset_root.name
+    identity_bytes = (json.dumps(identity, indent=2, sort_keys=True) + "\n").encode("utf-8")
+    checksums = {SIDECAR_NAME: hashlib.md5(identity_bytes, usedforsecurity=False).hexdigest()}
     with zipfile.ZipFile(partial, "w", zipfile.ZIP_STORED, allowZip64=True) as zf:
         sidecar = zipfile.ZipInfo(f"{prefix}/{SIDECAR_NAME}", _FIXED_TIME)
-        zf.writestr(sidecar, json.dumps(identity, indent=2, sort_keys=True) + "\n")
+        zf.writestr(sidecar, identity_bytes)
         for done, path in enumerate(files, 1):
-            info = zipfile.ZipInfo(
-                f"{prefix}/{path.relative_to(dataset_root).as_posix()}", _FIXED_TIME
-            )
+            relative = path.relative_to(dataset_root).as_posix()
+            info = zipfile.ZipInfo(f"{prefix}/{relative}", _FIXED_TIME)
             info.compress_type = zipfile.ZIP_STORED
+            digest = hashlib.md5(usedforsecurity=False)
             with path.open("rb") as source, zf.open(info, "w", force_zip64=True) as sink:
-                shutil.copyfileobj(source, sink, CHUNK)
+                while chunk := source.read(CHUNK):
+                    digest.update(chunk)
+                    sink.write(chunk)
+            checksums[relative] = digest.hexdigest()
             if done % 5000 == 0 or done == len(files):
                 logger.info(f"packaged {done}/{len(files)} files")
     partial.replace(archive)
+    checksum_file = checksums_path(archive)
+    write_text_lf(checksum_file, "".join(f"{checksums[k]}  {k}\n" for k in sorted(checksums)))
 
     result = PackageInfo(archive, archive.stat().st_size, file_md5(archive), len(files) + 1)
     write_text_lf(
@@ -85,6 +108,11 @@ def package_dataset(dataset_root: Path, archive: Path, identity: dict[str, Any])
                 "size_bytes": result.size_bytes,
                 "md5": result.md5,
                 "dataset": identity,
+                "checksums": {
+                    "file": checksum_file.name,
+                    "md5": file_md5(checksum_file),
+                    "files": len(checksums),
+                },
             },
             indent=2,
             sort_keys=True,

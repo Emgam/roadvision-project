@@ -37,6 +37,15 @@ ml = [
     "onnxruntime>=1.19",
     "pandas>=2.2",
 ]
+# Everything a GPU training machine needs: the ML stack, DVC to pull the dataset, psutil for
+# `roadvision-env --train`. Install PyTorch first (CUDA build for your driver), then
+#   pip install -e ".[train]" -c constraints/train.txt
+# The constraints pin the versions the baseline run was trained with.
+train = [
+    "roadvision[ml]",
+    "dvc>=3.50,<4",
+    "psutil>=5.9",
+]
 dev = [
     "pytest>=8.3",
     "pytest-cov>=5.0",
@@ -50,6 +59,7 @@ dev = [
 roadvision-env = "roadvision.utils.env_check:main"
 roadvision-data = "roadvision.data.cli:main"
 roadvision-train = "roadvision.training.cli:main"
+roadvision-gpu = "roadvision.gpu:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

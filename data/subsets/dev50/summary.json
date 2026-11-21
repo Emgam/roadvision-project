@@ -1,0 +1,1705 @@
+{
+  "name": "dev50",
+  "strategy": "rarest_class",
+  "fraction": 0.5,
+  "seed": 42,
+  "source": {
+    "dataset": "rdd2022_yolo",
+    "manifest_md5": "33d87c1e5d89a39ec47d903466585882",
+    "images": {
+      "train": 30703,
+      "val": 3840,
+      "test": 3840
+    }
+  },
+  "train_images": 30703,
+  "selected_images": 15361,
+  "excluded_images": 15342,
+  "selection_file": "selection.csv",
+  "selection_sha256": "1a02a2b800caee064d9177d05282a24d9a1114949043926c6c0096ffd09ba9a9",
+  "note": "val and test are not subsampled: they are identical to the full dataset",
+  "annotation_check": {
+    "images_checked": 30703,
+    "objects_checked": 44001,
+    "problems": 0
+  },
+  "countries": {
+    "China_Drone": {
+      "images": 1920,
+      "selected": 961,
+      "background": 401,
+      "selected_background": 201,
+      "share": 0.5005
+    },
+    "China_MotorBike": {
+      "images": 1581,
+      "selected": 793,
+      "background": 37,
+      "selected_background": 19,
+      "share": 0.5016
+    },
+    "Czech": {
+      "images": 2263,
+      "selected": 1133,
+      "background": 1416,
+      "selected_background": 708,
+      "share": 0.5007
+    },
+    "India": {
+      "images": 6163,
+      "selected": 3083,
+      "background": 3616,
+      "selected_background": 1808,
+      "share": 0.5002
+    },
+    "Japan": {
+      "images": 8404,
+      "selected": 4203,
+      "background": 2078,
+      "selected_background": 1039,
+      "share": 0.5001
+    },
+    "Norway": {
+      "images": 6529,
+      "selected": 3266,
+      "background": 4211,
+      "selected_background": 2106,
+      "share": 0.5002
+    },
+    "United_States": {
+      "images": 3843,
+      "selected": 1922,
+      "share": 0.5001
+    }
+  },
+  "classes": {
+    "longitudinal_crack": {
+      "objects": 20810,
+      "images": 10904,
+      "selected_objects": 10540,
+      "selected_images": 5451,
+      "share": 0.5065
+    },
+    "transverse_crack": {
+      "objects": 9463,
+      "images": 6211,
+      "selected_objects": 4706,
+      "selected_images": 3087,
+      "share": 0.4973
+    },
+    "alligator_crack": {
+      "objects": 8492,
+      "images": 6755,
+      "selected_objects": 4266,
+      "selected_images": 3386,
+      "share": 0.5024
+    },
+    "pothole": {
+      "objects": 5236,
+      "images": 3021,
+      "selected_objects": 2611,
+      "selected_images": 1511,
+      "share": 0.4987
+    }
+  },
+  "country_class": {
+    "China_Drone": {
+      "alligator_crack": {
+        "objects": 246,
+        "images": 218,
+        "selected_objects": 122,
+        "selected_images": 110,
+        "share": 0.4959
+      },
+      "longitudinal_crack": {
+        "objects": 1110,
+        "images": 810,
+        "selected_objects": 529,
+        "selected_images": 394,
+        "share": 0.4766
+      },
+      "pothole": {
+        "objects": 80,
+        "images": 58,
+        "selected_objects": 40,
+        "selected_images": 29,
+        "share": 0.5
+      },
+      "transverse_crack": {
+        "objects": 1023,
+        "images": 823,
+        "selected_objects": 496,
+        "selected_images": 406,
+        "share": 0.4848
+      }
+    },
+    "China_MotorBike": {
+      "alligator_crack": {
+        "objects": 532,
+        "images": 401,
+        "selected_objects": 262,
+        "selected_images": 197,
+        "share": 0.4925
+      },
+      "longitudinal_crack": {
+        "objects": 2139,
+        "images": 1118,
+        "selected_objects": 1054,
+        "selected_images": 553,
+        "share": 0.4928
+      },
+      "pothole": {
+        "objects": 203,
+        "images": 143,
+        "selected_objects": 108,
+        "selected_images": 72,
+        "share": 0.532
+      },
+      "transverse_crack": {
+        "objects": 891,
+        "images": 598,
+        "selected_objects": 439,
+        "selected_images": 298,
+        "share": 0.4927
+      }
+    },
+    "Czech": {
+      "alligator_crack": {
+        "objects": 125,
+        "images": 101,
+        "selected_objects": 64,
+        "selected_images": 51,
+        "share": 0.512
+      },
+      "longitudinal_crack": {
+        "objects": 768,
+        "images": 593,
+        "selected_objects": 366,
+        "selected_images": 289,
+        "share": 0.4766
+      },
+      "pothole": {
+        "objects": 180,
+        "images": 140,
+        "selected_objects": 90,
+        "selected_images": 70,
+        "share": 0.5
+      },
+      "transverse_crack": {
+        "objects": 340,
+        "images": 248,
+        "selected_objects": 154,
+        "selected_images": 115,
+        "share": 0.4529
+      }
+    },
+    "India": {
+      "alligator_crack": {
+        "objects": 1544,
+        "images": 1351,
+        "selected_objects": 787,
+        "selected_images": 689,
+        "share": 0.5097
+      },
+      "longitudinal_crack": {
+        "objects": 1278,
+        "images": 918,
+        "selected_objects": 645,
+        "selected_images": 463,
+        "share": 0.5047
+      },
+      "pothole": {
+        "objects": 2427,
+        "images": 1201,
+        "selected_objects": 1205,
+        "selected_images": 599,
+        "share": 0.4965
+      },
+      "transverse_crack": {
+        "objects": 61,
+        "images": 56,
+        "selected_objects": 30,
+        "selected_images": 28,
+        "share": 0.4918
+      }
+    },
+    "Japan": {
+      "alligator_crack": {
+        "objects": 4936,
+        "images": 3793,
+        "selected_objects": 2468,
+        "selected_images": 1894,
+        "share": 0.5
+      },
+      "longitudinal_crack": {
+        "objects": 3331,
+        "images": 2322,
+        "selected_objects": 1697,
+        "selected_images": 1175,
+        "share": 0.5095
+      },
+      "pothole": {
+        "objects": 1852,
+        "images": 1167,
+        "selected_objects": 921,
+        "selected_images": 584,
+        "share": 0.4973
+      },
+      "transverse_crack": {
+        "objects": 3043,
+        "images": 1757,
+        "selected_objects": 1499,
+        "selected_images": 871,
+        "share": 0.4926
+      }
+    },
+    "Norway": {
+      "alligator_crack": {
+        "objects": 397,
+        "images": 264,
+        "selected_objects": 197,
+        "selected_images": 131,
+        "share": 0.4962
+      },
+      "longitudinal_crack": {
+        "objects": 6719,
+        "images": 2019,
+        "selected_objects": 3490,
+        "selected_images": 1001,
+        "share": 0.5194
+      },
+      "pothole": {
+        "objects": 377,
+        "images": 211,
+        "selected_objects": 188,
+        "selected_images": 106,
+        "share": 0.4987
+      },
+      "transverse_crack": {
+        "objects": 1406,
+        "images": 808,
+        "selected_objects": 739,
+        "selected_images": 409,
+        "share": 0.5256
+      }
+    },
+    "United_States": {
+      "alligator_crack": {
+        "objects": 712,
+        "images": 627,
+        "selected_objects": 366,
+        "selected_images": 314,
+        "share": 0.514
+      },
+      "longitudinal_crack": {
+        "objects": 5465,
+        "images": 3124,
+        "selected_objects": 2759,
+        "selected_images": 1576,
+        "share": 0.5048
+      },
+      "pothole": {
+        "objects": 117,
+        "images": 101,
+        "selected_objects": 59,
+        "selected_images": 51,
+        "share": 0.5043
+      },
+      "transverse_crack": {
+        "objects": 2699,
+        "images": 1921,
+        "selected_objects": 1349,
+        "selected_images": 960,
+        "share": 0.4998
+      }
+    }
+  },
+  "object_share_range": [
+    0.4529,
+    0.532
+  ],
+  "analysis": {
+    "full_train": {
+      "images": 30703,
+      "objects": 44001,
+      "images_per_country": {
+        "China_Drone": {
+          "images": 1920,
+          "background": 401,
+          "multi_class": 358,
+          "multi_class_share": 0.1865
+        },
+        "China_MotorBike": {
+          "images": 1581,
+          "background": 37,
+          "multi_class": 591,
+          "multi_class_share": 0.3738
+        },
+        "Czech": {
+          "images": 2263,
+          "background": 1416,
+          "multi_class": 212,
+          "multi_class_share": 0.0937
+        },
+        "India": {
+          "images": 6163,
+          "background": 3616,
+          "multi_class": 831,
+          "multi_class_share": 0.1348
+        },
+        "Japan": {
+          "images": 8404,
+          "background": 2078,
+          "multi_class": 2300,
+          "multi_class_share": 0.2737
+        },
+        "Norway": {
+          "images": 6529,
+          "background": 4211,
+          "multi_class": 800,
+          "multi_class_share": 0.1225
+        },
+        "United_States": {
+          "images": 3843,
+          "background": 0,
+          "multi_class": 1754,
+          "multi_class_share": 0.4564
+        }
+      },
+      "objects_per_class": {
+        "longitudinal_crack": {
+          "objects": 20810,
+          "share": 0.4729
+        },
+        "transverse_crack": {
+          "objects": 9463,
+          "share": 0.2151
+        },
+        "alligator_crack": {
+          "objects": 8492,
+          "share": 0.193
+        },
+        "pothole": {
+          "objects": 5236,
+          "share": 0.119
+        }
+      },
+      "images_per_class": {
+        "longitudinal_crack": 10904,
+        "transverse_crack": 6211,
+        "alligator_crack": 6755,
+        "pothole": 3021
+      },
+      "multi_class_images": 6846,
+      "class_pairs": {
+        "alligator_crack+pothole": 1271,
+        "longitudinal_crack+alligator_crack": 1860,
+        "longitudinal_crack+pothole": 741,
+        "longitudinal_crack+transverse_crack": 3551,
+        "transverse_crack+alligator_crack": 1347,
+        "transverse_crack+pothole": 354
+      },
+      "country_class_objects": {
+        "China_Drone": {
+          "longitudinal_crack": 1110,
+          "transverse_crack": 1023,
+          "alligator_crack": 246,
+          "pothole": 80
+        },
+        "China_MotorBike": {
+          "longitudinal_crack": 2139,
+          "transverse_crack": 891,
+          "alligator_crack": 532,
+          "pothole": 203
+        },
+        "Czech": {
+          "longitudinal_crack": 768,
+          "transverse_crack": 340,
+          "alligator_crack": 125,
+          "pothole": 180
+        },
+        "India": {
+          "longitudinal_crack": 1278,
+          "transverse_crack": 61,
+          "alligator_crack": 1544,
+          "pothole": 2427
+        },
+        "Japan": {
+          "longitudinal_crack": 3331,
+          "transverse_crack": 3043,
+          "alligator_crack": 4936,
+          "pothole": 1852
+        },
+        "Norway": {
+          "longitudinal_crack": 6719,
+          "transverse_crack": 1406,
+          "alligator_crack": 397,
+          "pothole": 377
+        },
+        "United_States": {
+          "longitudinal_crack": 5465,
+          "transverse_crack": 2699,
+          "alligator_crack": 712,
+          "pothole": 117
+        }
+      },
+      "box_size": {
+        "640": {
+          "boxes": 44001,
+          "shorter_side_px": {
+            "p5": 8.13,
+            "p25": 24.9,
+            "p50": 45.87,
+            "p75": 91.73,
+            "p95": 214.0
+          },
+          "share_below_8px": 0.0483,
+          "coco_size": {
+            "small": 7478,
+            "medium": 19949,
+            "large": 16574
+          },
+          "by_class": {
+            "alligator_crack": {
+              "boxes": 8492,
+              "shorter_side_px": {
+                "p5": 40.53,
+                "p25": 88.0,
+                "p50": 141.87,
+                "p75": 205.87,
+                "p95": 295.47
+              },
+              "share_below_8px": 0.0014
+            },
+            "longitudinal_crack": {
+              "boxes": 20810,
+              "shorter_side_px": {
+                "p5": 7.21,
+                "p25": 23.75,
+                "p50": 44.86,
+                "p75": 78.93,
+                "p95": 154.0
+              },
+              "share_below_8px": 0.0614
+            },
+            "pothole": {
+              "boxes": 5236,
+              "shorter_side_px": {
+                "p5": 10.0,
+                "p25": 24.0,
+                "p50": 35.56,
+                "p75": 56.0,
+                "p95": 124.44
+              },
+              "share_below_8px": 0.0418
+            },
+            "transverse_crack": {
+              "boxes": 9463,
+              "shorter_side_px": {
+                "p5": 6.48,
+                "p25": 19.27,
+                "p50": 27.99,
+                "p75": 41.25,
+                "p95": 81.0
+              },
+              "share_below_8px": 0.0653
+            }
+          },
+          "by_country": {
+            "China_Drone": {
+              "boxes": 2459,
+              "shorter_side_px": {
+                "p5": 23.75,
+                "p25": 33.75,
+                "p50": 47.5,
+                "p75": 73.75,
+                "p95": 177.5
+              },
+              "share_below_8px": 0.0
+            },
+            "China_MotorBike": {
+              "boxes": 3765,
+              "shorter_side_px": {
+                "p5": 17.5,
+                "p25": 35.0,
+                "p50": 65.0,
+                "p75": 120.0,
+                "p95": 271.25
+              },
+              "share_below_8px": 0.0035
+            },
+            "Czech": {
+              "boxes": 1413,
+              "shorter_side_px": {
+                "p5": 18.13,
+                "p25": 28.8,
+                "p50": 43.73,
+                "p75": 67.2,
+                "p95": 109.23
+              },
+              "share_below_8px": 0.0
+            },
+            "India": {
+              "boxes": 5310,
+              "shorter_side_px": {
+                "p5": 22.22,
+                "p25": 38.22,
+                "p50": 71.11,
+                "p75": 128.0,
+                "p95": 192.89
+              },
+              "share_below_8px": 0.0
+            },
+            "Japan": {
+              "boxes": 13162,
+              "shorter_side_px": {
+                "p5": 17.07,
+                "p25": 30.93,
+                "p50": 57.6,
+                "p75": 129.07,
+                "p95": 253.87
+              },
+              "share_below_8px": 0.0003
+            },
+            "Norway": {
+              "boxes": 8899,
+              "shorter_side_px": {
+                "p5": 3.75,
+                "p25": 8.19,
+                "p50": 15.66,
+                "p75": 29.78,
+                "p95": 72.58
+              },
+              "share_below_8px": 0.237
+            },
+            "United_States": {
+              "boxes": 8993,
+              "shorter_side_px": {
+                "p5": 18.0,
+                "p25": 30.0,
+                "p50": 52.0,
+                "p75": 92.0,
+                "p95": 178.0
+              },
+              "share_below_8px": 0.0
+            }
+          }
+        },
+        "960": {
+          "boxes": 44001,
+          "shorter_side_px": {
+            "p5": 12.19,
+            "p25": 37.35,
+            "p50": 68.8,
+            "p75": 137.6,
+            "p95": 321.0
+          },
+          "share_below_8px": 0.0232,
+          "coco_size": {
+            "small": 4401,
+            "medium": 14535,
+            "large": 25065
+          },
+          "by_class": {
+            "alligator_crack": {
+              "boxes": 8492,
+              "shorter_side_px": {
+                "p5": 60.8,
+                "p25": 132.0,
+                "p50": 212.8,
+                "p75": 308.8,
+                "p95": 443.2
+              },
+              "share_below_8px": 0.0004
+            },
+            "longitudinal_crack": {
+              "boxes": 20810,
+              "shorter_side_px": {
+                "p5": 10.81,
+                "p25": 35.62,
+                "p50": 67.29,
+                "p75": 118.4,
+                "p95": 231.0
+              },
+              "share_below_8px": 0.0261
+            },
+            "pothole": {
+              "boxes": 5236,
+              "shorter_side_px": {
+                "p5": 15.0,
+                "p25": 36.0,
+                "p50": 53.33,
+                "p75": 84.0,
+                "p95": 186.67
+              },
+              "share_below_8px": 0.0244
+            },
+            "transverse_crack": {
+              "boxes": 9463,
+              "shorter_side_px": {
+                "p5": 9.72,
+                "p25": 28.9,
+                "p50": 41.98,
+                "p75": 61.87,
+                "p95": 121.5
+              },
+              "share_below_8px": 0.0365
+            }
+          },
+          "by_country": {
+            "China_Drone": {
+              "boxes": 2459,
+              "shorter_side_px": {
+                "p5": 35.62,
+                "p25": 50.62,
+                "p50": 71.25,
+                "p75": 110.62,
+                "p95": 266.25
+              },
+              "share_below_8px": 0.0
+            },
+            "China_MotorBike": {
+              "boxes": 3765,
+              "shorter_side_px": {
+                "p5": 26.25,
+                "p25": 52.5,
+                "p50": 97.5,
+                "p75": 180.0,
+                "p95": 406.87
+              },
+              "share_below_8px": 0.0003
+            },
+            "Czech": {
+              "boxes": 1413,
+              "shorter_side_px": {
+                "p5": 27.2,
+                "p25": 43.2,
+                "p50": 65.6,
+                "p75": 100.8,
+                "p95": 163.84
+              },
+              "share_below_8px": 0.0
+            },
+            "India": {
+              "boxes": 5310,
+              "shorter_side_px": {
+                "p5": 33.33,
+                "p25": 57.33,
+                "p50": 106.67,
+                "p75": 192.0,
+                "p95": 289.33
+              },
+              "share_below_8px": 0.0
+            },
+            "Japan": {
+              "boxes": 13162,
+              "shorter_side_px": {
+                "p5": 25.6,
+                "p25": 46.4,
+                "p50": 86.4,
+                "p75": 193.6,
+                "p95": 380.8
+              },
+              "share_below_8px": 0.0001
+            },
+            "Norway": {
+              "boxes": 8899,
+              "shorter_side_px": {
+                "p5": 5.62,
+                "p25": 12.29,
+                "p50": 23.48,
+                "p75": 44.67,
+                "p95": 108.86
+              },
+              "share_below_8px": 0.1144
+            },
+            "United_States": {
+              "boxes": 8993,
+              "shorter_side_px": {
+                "p5": 27.0,
+                "p25": 45.0,
+                "p50": 78.0,
+                "p75": 138.0,
+                "p95": 267.0
+              },
+              "share_below_8px": 0.0
+            }
+          }
+        },
+        "1024": {
+          "boxes": 44001,
+          "shorter_side_px": {
+            "p5": 13.0,
+            "p25": 39.84,
+            "p50": 73.39,
+            "p75": 146.77,
+            "p95": 342.4
+          },
+          "share_below_8px": 0.02,
+          "coco_size": {
+            "small": 4044,
+            "medium": 13570,
+            "large": 26387
+          },
+          "by_class": {
+            "alligator_crack": {
+              "boxes": 8492,
+              "shorter_side_px": {
+                "p5": 64.85,
+                "p25": 140.8,
+                "p50": 226.99,
+                "p75": 329.39,
+                "p95": 472.75
+              },
+              "share_below_8px": 0.0004
+            },
+            "longitudinal_crack": {
+              "boxes": 20810,
+              "shorter_side_px": {
+                "p5": 11.53,
+                "p25": 38.0,
+                "p50": 71.78,
+                "p75": 126.29,
+                "p95": 246.4
+              },
+              "share_below_8px": 0.0218
+            },
+            "pothole": {
+              "boxes": 5236,
+              "shorter_side_px": {
+                "p5": 16.0,
+                "p25": 38.4,
+                "p50": 56.89,
+                "p75": 89.6,
+                "p95": 199.11
+              },
+              "share_below_8px": 0.0225
+            },
+            "transverse_crack": {
+              "boxes": 9463,
+              "shorter_side_px": {
+                "p5": 10.37,
+                "p25": 30.83,
+                "p50": 44.78,
+                "p75": 66.0,
+                "p95": 129.6
+              },
+              "share_below_8px": 0.0323
+            }
+          },
+          "by_country": {
+            "China_Drone": {
+              "boxes": 2459,
+              "shorter_side_px": {
+                "p5": 38.0,
+                "p25": 54.0,
+                "p50": 76.0,
+                "p75": 118.0,
+                "p95": 284.0
+              },
+              "share_below_8px": 0.0
+            },
+            "China_MotorBike": {
+              "boxes": 3765,
+              "shorter_side_px": {
+                "p5": 28.0,
+                "p25": 56.0,
+                "p50": 104.0,
+                "p75": 192.0,
+                "p95": 434.0
+              },
+              "share_below_8px": 0.0003
+            },
+            "Czech": {
+              "boxes": 1413,
+              "shorter_side_px": {
+                "p5": 29.01,
+                "p25": 46.08,
+                "p50": 69.97,
+                "p75": 107.52,
+                "p95": 174.76
+              },
+              "share_below_8px": 0.0
+            },
+            "India": {
+              "boxes": 5310,
+              "shorter_side_px": {
+                "p5": 35.56,
+                "p25": 61.16,
+                "p50": 113.78,
+                "p75": 204.8,
+                "p95": 308.62
+              },
+              "share_below_8px": 0.0
+            },
+            "Japan": {
+              "boxes": 13162,
+              "shorter_side_px": {
+                "p5": 27.31,
+                "p25": 49.49,
+                "p50": 92.16,
+                "p75": 206.51,
+                "p95": 406.19
+              },
+              "share_below_8px": 0.0001
+            },
+            "Norway": {
+              "boxes": 8899,
+              "shorter_side_px": {
+                "p5": 6.0,
+                "p25": 13.11,
+                "p50": 25.05,
+                "p75": 47.65,
+                "p95": 116.12
+              },
+              "share_below_8px": 0.0988
+            },
+            "United_States": {
+              "boxes": 8993,
+              "shorter_side_px": {
+                "p5": 28.8,
+                "p25": 48.0,
+                "p50": 83.2,
+                "p75": 147.2,
+                "p95": 284.8
+              },
+              "share_below_8px": 0.0
+            }
+          }
+        },
+        "1280": {
+          "boxes": 44001,
+          "shorter_side_px": {
+            "p5": 16.25,
+            "p25": 49.8,
+            "p50": 91.73,
+            "p75": 183.47,
+            "p95": 428.0
+          },
+          "share_below_8px": 0.0122,
+          "coco_size": {
+            "small": 3063,
+            "medium": 10165,
+            "large": 30773
+          },
+          "by_class": {
+            "alligator_crack": {
+              "boxes": 8492,
+              "shorter_side_px": {
+                "p5": 81.07,
+                "p25": 176.0,
+                "p50": 283.73,
+                "p75": 411.73,
+                "p95": 590.93
+              },
+              "share_below_8px": 0.0001
+            },
+            "longitudinal_crack": {
+              "boxes": 20810,
+              "shorter_side_px": {
+                "p5": 14.41,
+                "p25": 47.5,
+                "p50": 89.72,
+                "p75": 157.87,
+                "p95": 308.0
+              },
+              "share_below_8px": 0.0129
+            },
+            "pothole": {
+              "boxes": 5236,
+              "shorter_side_px": {
+                "p5": 20.0,
+                "p25": 48.0,
+                "p50": 71.11,
+                "p75": 112.0,
+                "p95": 248.89
+              },
+              "share_below_8px": 0.0151
+            },
+            "transverse_crack": {
+              "boxes": 9463,
+              "shorter_side_px": {
+                "p5": 12.96,
+                "p25": 38.54,
+                "p50": 55.97,
+                "p75": 82.5,
+                "p95": 162.0
+              },
+              "share_below_8px": 0.0199
+            }
+          },
+          "by_country": {
+            "China_Drone": {
+              "boxes": 2459,
+              "shorter_side_px": {
+                "p5": 47.5,
+                "p25": 67.5,
+                "p50": 95.0,
+                "p75": 147.5,
+                "p95": 355.0
+              },
+              "share_below_8px": 0.0
+            },
+            "China_MotorBike": {
+              "boxes": 3765,
+              "shorter_side_px": {
+                "p5": 35.0,
+                "p25": 70.0,
+                "p50": 130.0,
+                "p75": 240.0,
+                "p95": 542.5
+              },
+              "share_below_8px": 0.0
+            },
+            "Czech": {
+              "boxes": 1413,
+              "shorter_side_px": {
+                "p5": 36.27,
+                "p25": 57.6,
+                "p50": 87.47,
+                "p75": 134.4,
+                "p95": 218.45
+              },
+              "share_below_8px": 0.0
+            },
+            "India": {
+              "boxes": 5310,
+              "shorter_side_px": {
+                "p5": 44.44,
+                "p25": 76.44,
+                "p50": 142.22,
+                "p75": 256.0,
+                "p95": 385.78
+              },
+              "share_below_8px": 0.0
+            },
+            "Japan": {
+              "boxes": 13162,
+              "shorter_side_px": {
+                "p5": 34.13,
+                "p25": 61.87,
+                "p50": 115.2,
+                "p75": 258.13,
+                "p95": 507.73
+              },
+              "share_below_8px": 0.0
+            },
+            "Norway": {
+              "boxes": 8899,
+              "shorter_side_px": {
+                "p5": 7.5,
+                "p25": 16.39,
+                "p50": 31.31,
+                "p75": 59.56,
+                "p95": 145.15
+              },
+              "share_below_8px": 0.0602
+            },
+            "United_States": {
+              "boxes": 8993,
+              "shorter_side_px": {
+                "p5": 36.0,
+                "p25": 60.0,
+                "p50": 104.0,
+                "p75": 184.0,
+                "p95": 356.0
+              },
+              "share_below_8px": 0.0
+            }
+          }
+        }
+      }
+    },
+    "selected": {
+      "images": 15361,
+      "objects": 22123,
+      "images_per_country": {
+        "China_Drone": {
+          "images": 961,
+          "background": 201,
+          "multi_class": 169,
+          "multi_class_share": 0.1759
+        },
+        "China_MotorBike": {
+          "images": 793,
+          "background": 19,
+          "multi_class": 289,
+          "multi_class_share": 0.3644
+        },
+        "Czech": {
+          "images": 1133,
+          "background": 708,
+          "multi_class": 94,
+          "multi_class_share": 0.083
+        },
+        "India": {
+          "images": 3083,
+          "background": 1808,
+          "multi_class": 413,
+          "multi_class_share": 0.134
+        },
+        "Japan": {
+          "images": 4203,
+          "background": 1039,
+          "multi_class": 1155,
+          "multi_class_share": 0.2748
+        },
+        "Norway": {
+          "images": 3266,
+          "background": 2106,
+          "multi_class": 389,
+          "multi_class_share": 0.1191
+        },
+        "United_States": {
+          "images": 1922,
+          "background": 0,
+          "multi_class": 883,
+          "multi_class_share": 0.4594
+        }
+      },
+      "objects_per_class": {
+        "longitudinal_crack": {
+          "objects": 10540,
+          "share": 0.4764
+        },
+        "transverse_crack": {
+          "objects": 4706,
+          "share": 0.2127
+        },
+        "alligator_crack": {
+          "objects": 4266,
+          "share": 0.1928
+        },
+        "pothole": {
+          "objects": 2611,
+          "share": 0.118
+        }
+      },
+      "images_per_class": {
+        "longitudinal_crack": 5451,
+        "transverse_crack": 3087,
+        "alligator_crack": 3386,
+        "pothole": 1511
+      },
+      "multi_class_images": 3392,
+      "class_pairs": {
+        "alligator_crack+pothole": 633,
+        "longitudinal_crack+alligator_crack": 952,
+        "longitudinal_crack+pothole": 366,
+        "longitudinal_crack+transverse_crack": 1776,
+        "transverse_crack+alligator_crack": 670,
+        "transverse_crack+pothole": 163
+      },
+      "country_class_objects": {
+        "China_Drone": {
+          "longitudinal_crack": 529,
+          "transverse_crack": 496,
+          "alligator_crack": 122,
+          "pothole": 40
+        },
+        "China_MotorBike": {
+          "longitudinal_crack": 1054,
+          "transverse_crack": 439,
+          "alligator_crack": 262,
+          "pothole": 108
+        },
+        "Czech": {
+          "longitudinal_crack": 366,
+          "transverse_crack": 154,
+          "alligator_crack": 64,
+          "pothole": 90
+        },
+        "India": {
+          "longitudinal_crack": 645,
+          "transverse_crack": 30,
+          "alligator_crack": 787,
+          "pothole": 1205
+        },
+        "Japan": {
+          "longitudinal_crack": 1697,
+          "transverse_crack": 1499,
+          "alligator_crack": 2468,
+          "pothole": 921
+        },
+        "Norway": {
+          "longitudinal_crack": 3490,
+          "transverse_crack": 739,
+          "alligator_crack": 197,
+          "pothole": 188
+        },
+        "United_States": {
+          "longitudinal_crack": 2759,
+          "transverse_crack": 1349,
+          "alligator_crack": 366,
+          "pothole": 59
+        }
+      },
+      "box_size": {
+        "640": {
+          "boxes": 22123,
+          "shorter_side_px": {
+            "p5": 7.76,
+            "p25": 24.53,
+            "p50": 45.7,
+            "p75": 92.44,
+            "p95": 212.95
+          },
+          "share_below_8px": 0.0524,
+          "coco_size": {
+            "small": 3902,
+            "medium": 9835,
+            "large": 8386
+          },
+          "by_class": {
+            "alligator_crack": {
+              "boxes": 4266,
+              "shorter_side_px": {
+                "p5": 40.53,
+                "p25": 87.47,
+                "p50": 140.8,
+                "p75": 204.0,
+                "p95": 295.47
+              },
+              "share_below_8px": 0.0009
+            },
+            "longitudinal_crack": {
+              "boxes": 10540,
+              "shorter_side_px": {
+                "p5": 6.92,
+                "p25": 23.09,
+                "p50": 44.0,
+                "p75": 79.11,
+                "p95": 153.61
+              },
+              "share_below_8px": 0.0659
+            },
+            "pothole": {
+              "boxes": 2611,
+              "shorter_side_px": {
+                "p5": 9.89,
+                "p25": 23.75,
+                "p50": 35.56,
+                "p75": 57.78,
+                "p95": 127.56
+              },
+              "share_below_8px": 0.041
+            },
+            "transverse_crack": {
+              "boxes": 4706,
+              "shorter_side_px": {
+                "p5": 5.72,
+                "p25": 19.2,
+                "p50": 27.73,
+                "p75": 41.6,
+                "p95": 81.0
+              },
+              "share_below_8px": 0.075
+            }
+          },
+          "by_country": {
+            "China_Drone": {
+              "boxes": 1187,
+              "shorter_side_px": {
+                "p5": 25.0,
+                "p25": 35.0,
+                "p50": 48.75,
+                "p75": 76.25,
+                "p95": 186.25
+              },
+              "share_below_8px": 0.0
+            },
+            "China_MotorBike": {
+              "boxes": 1863,
+              "shorter_side_px": {
+                "p5": 16.25,
+                "p25": 35.0,
+                "p50": 65.0,
+                "p75": 120.0,
+                "p95": 278.5
+              },
+              "share_below_8px": 0.0027
+            },
+            "Czech": {
+              "boxes": 674,
+              "shorter_side_px": {
+                "p5": 18.13,
+                "p25": 29.07,
+                "p50": 44.8,
+                "p75": 71.47,
+                "p95": 113.07
+              },
+              "share_below_8px": 0.0
+            },
+            "India": {
+              "boxes": 2667,
+              "shorter_side_px": {
+                "p5": 21.33,
+                "p25": 39.11,
+                "p50": 72.0,
+                "p75": 128.0,
+                "p95": 196.44
+              },
+              "share_below_8px": 0.0
+            },
+            "Japan": {
+              "boxes": 6585,
+              "shorter_side_px": {
+                "p5": 17.07,
+                "p25": 30.93,
+                "p50": 58.67,
+                "p75": 126.93,
+                "p95": 251.73
+              },
+              "share_below_8px": 0.0005
+            },
+            "Norway": {
+              "boxes": 4614,
+              "shorter_side_px": {
+                "p5": 3.63,
+                "p25": 8.01,
+                "p50": 15.26,
+                "p75": 28.88,
+                "p95": 70.35
+              },
+              "share_below_8px": 0.2495
+            },
+            "United_States": {
+              "boxes": 4533,
+              "shorter_side_px": {
+                "p5": 18.0,
+                "p25": 30.0,
+                "p50": 52.0,
+                "p75": 94.0,
+                "p95": 180.0
+              },
+              "share_below_8px": 0.0
+            }
+          }
+        },
+        "960": {
+          "boxes": 22123,
+          "shorter_side_px": {
+            "p5": 11.64,
+            "p25": 36.8,
+            "p50": 68.55,
+            "p75": 138.67,
+            "p95": 319.43
+          },
+          "share_below_8px": 0.0255,
+          "coco_size": {
+            "small": 2313,
+            "medium": 7262,
+            "large": 12548
+          },
+          "by_class": {
+            "alligator_crack": {
+              "boxes": 4266,
+              "shorter_side_px": {
+                "p5": 60.8,
+                "p25": 131.2,
+                "p50": 211.2,
+                "p75": 306.0,
+                "p95": 443.2
+              },
+              "share_below_8px": 0.0002
+            },
+            "longitudinal_crack": {
+              "boxes": 10540,
+              "shorter_side_px": {
+                "p5": 10.38,
+                "p25": 34.64,
+                "p50": 66.0,
+                "p75": 118.67,
+                "p95": 230.41
+              },
+              "share_below_8px": 0.0286
+            },
+            "pothole": {
+              "boxes": 2611,
+              "shorter_side_px": {
+                "p5": 14.84,
+                "p25": 35.62,
+                "p50": 53.33,
+                "p75": 86.67,
+                "p95": 191.33
+              },
+              "share_below_8px": 0.0218
+            },
+            "transverse_crack": {
+              "boxes": 4706,
+              "shorter_side_px": {
+                "p5": 8.58,
+                "p25": 28.8,
+                "p50": 41.6,
+                "p75": 62.4,
+                "p95": 121.5
+              },
+              "share_below_8px": 0.0436
+            }
+          },
+          "by_country": {
+            "China_Drone": {
+              "boxes": 1187,
+              "shorter_side_px": {
+                "p5": 37.5,
+                "p25": 52.5,
+                "p50": 73.13,
+                "p75": 114.38,
+                "p95": 279.38
+              },
+              "share_below_8px": 0.0
+            },
+            "China_MotorBike": {
+              "boxes": 1863,
+              "shorter_side_px": {
+                "p5": 24.38,
+                "p25": 52.5,
+                "p50": 97.5,
+                "p75": 180.0,
+                "p95": 417.75
+              },
+              "share_below_8px": 0.0005
+            },
+            "Czech": {
+              "boxes": 674,
+              "shorter_side_px": {
+                "p5": 27.2,
+                "p25": 43.6,
+                "p50": 67.2,
+                "p75": 107.2,
+                "p95": 169.6
+              },
+              "share_below_8px": 0.0
+            },
+            "India": {
+              "boxes": 2667,
+              "shorter_side_px": {
+                "p5": 32.0,
+                "p25": 58.67,
+                "p50": 108.0,
+                "p75": 192.0,
+                "p95": 294.67
+              },
+              "share_below_8px": 0.0
+            },
+            "Japan": {
+              "boxes": 6585,
+              "shorter_side_px": {
+                "p5": 25.6,
+                "p25": 46.4,
+                "p50": 88.0,
+                "p75": 190.4,
+                "p95": 377.6
+              },
+              "share_below_8px": 0.0002
+            },
+            "Norway": {
+              "boxes": 4614,
+              "shorter_side_px": {
+                "p5": 5.45,
+                "p25": 12.02,
+                "p50": 22.89,
+                "p75": 43.33,
+                "p95": 105.52
+              },
+              "share_below_8px": 0.1218
+            },
+            "United_States": {
+              "boxes": 4533,
+              "shorter_side_px": {
+                "p5": 27.0,
+                "p25": 45.0,
+                "p50": 78.0,
+                "p75": 141.0,
+                "p95": 270.0
+              },
+              "share_below_8px": 0.0
+            }
+          }
+        },
+        "1024": {
+          "boxes": 22123,
+          "shorter_side_px": {
+            "p5": 12.41,
+            "p25": 39.25,
+            "p50": 73.12,
+            "p75": 147.91,
+            "p95": 340.72
+          },
+          "share_below_8px": 0.0224,
+          "coco_size": {
+            "small": 2145,
+            "medium": 6786,
+            "large": 13192
+          },
+          "by_class": {
+            "alligator_crack": {
+              "boxes": 4266,
+              "shorter_side_px": {
+                "p5": 64.85,
+                "p25": 139.95,
+                "p50": 225.28,
+                "p75": 326.4,
+                "p95": 472.75
+              },
+              "share_below_8px": 0.0002
+            },
+            "longitudinal_crack": {
+              "boxes": 10540,
+              "shorter_side_px": {
+                "p5": 11.07,
+                "p25": 36.95,
+                "p50": 70.4,
+                "p75": 126.58,
+                "p95": 245.77
+              },
+              "share_below_8px": 0.0241
+            },
+            "pothole": {
+              "boxes": 2611,
+              "shorter_side_px": {
+                "p5": 15.83,
+                "p25": 38.0,
+                "p50": 56.89,
+                "p75": 92.44,
+                "p95": 204.09
+              },
+              "share_below_8px": 0.0207
+            },
+            "transverse_crack": {
+              "boxes": 4706,
+              "shorter_side_px": {
+                "p5": 9.15,
+                "p25": 30.72,
+                "p50": 44.37,
+                "p75": 66.56,
+                "p95": 129.6
+              },
+              "share_below_8px": 0.0397
+            }
+          },
+          "by_country": {
+            "China_Drone": {
+              "boxes": 1187,
+              "shorter_side_px": {
+                "p5": 40.0,
+                "p25": 56.0,
+                "p50": 78.0,
+                "p75": 122.0,
+                "p95": 298.0
+              },
+              "share_below_8px": 0.0
+            },
+            "China_MotorBike": {
+              "boxes": 1863,
+              "shorter_side_px": {
+                "p5": 26.0,
+                "p25": 56.0,
+                "p50": 104.0,
+                "p75": 192.0,
+                "p95": 445.6
+              },
+              "share_below_8px": 0.0005
+            },
+            "Czech": {
+              "boxes": 674,
+              "shorter_side_px": {
+                "p5": 29.01,
+                "p25": 46.51,
+                "p50": 71.68,
+                "p75": 114.35,
+                "p95": 180.91
+              },
+              "share_below_8px": 0.0
+            },
+            "India": {
+              "boxes": 2667,
+              "shorter_side_px": {
+                "p5": 34.13,
+                "p25": 62.58,
+                "p50": 115.2,
+                "p75": 204.8,
+                "p95": 314.31
+              },
+              "share_below_8px": 0.0
+            },
+            "Japan": {
+              "boxes": 6585,
+              "shorter_side_px": {
+                "p5": 27.31,
+                "p25": 49.49,
+                "p50": 93.87,
+                "p75": 203.09,
+                "p95": 402.77
+              },
+              "share_below_8px": 0.0002
+            },
+            "Norway": {
+              "boxes": 4614,
+              "shorter_side_px": {
+                "p5": 5.82,
+                "p25": 12.82,
+                "p50": 24.42,
+                "p75": 46.21,
+                "p95": 112.56
+              },
+              "share_below_8px": 0.1071
+            },
+            "United_States": {
+              "boxes": 4533,
+              "shorter_side_px": {
+                "p5": 28.8,
+                "p25": 48.0,
+                "p50": 83.2,
+                "p75": 150.4,
+                "p95": 288.0
+              },
+              "share_below_8px": 0.0
+            }
+          }
+        },
+        "1280": {
+          "boxes": 22123,
+          "shorter_side_px": {
+            "p5": 15.52,
+            "p25": 49.07,
+            "p50": 91.41,
+            "p75": 184.89,
+            "p95": 425.9
+          },
+          "share_below_8px": 0.0134,
+          "coco_size": {
+            "small": 1636,
+            "medium": 5156,
+            "large": 15331
+          },
+          "by_class": {
+            "alligator_crack": {
+              "boxes": 4266,
+              "shorter_side_px": {
+                "p5": 81.07,
+                "p25": 174.93,
+                "p50": 281.6,
+                "p75": 408.0,
+                "p95": 590.93
+              },
+              "share_below_8px": 0.0
+            },
+            "longitudinal_crack": {
+              "boxes": 10540,
+              "shorter_side_px": {
+                "p5": 13.84,
+                "p25": 46.18,
+                "p50": 88.0,
+                "p75": 158.22,
+                "p95": 307.21
+              },
+              "share_below_8px": 0.0143
+            },
+            "pothole": {
+              "boxes": 2611,
+              "shorter_side_px": {
+                "p5": 19.78,
+                "p25": 47.5,
+                "p50": 71.11,
+                "p75": 115.56,
+                "p95": 255.11
+              },
+              "share_below_8px": 0.0123
+            },
+            "transverse_crack": {
+              "boxes": 4706,
+              "shorter_side_px": {
+                "p5": 11.44,
+                "p25": 38.4,
+                "p50": 55.47,
+                "p75": 83.2,
+                "p95": 162.0
+              },
+              "share_below_8px": 0.024
+            }
+          },
+          "by_country": {
+            "China_Drone": {
+              "boxes": 1187,
+              "shorter_side_px": {
+                "p5": 50.0,
+                "p25": 70.0,
+                "p50": 97.5,
+                "p75": 152.5,
+                "p95": 372.5
+              },
+              "share_below_8px": 0.0
+            },
+            "China_MotorBike": {
+              "boxes": 1863,
+              "shorter_side_px": {
+                "p5": 32.5,
+                "p25": 70.0,
+                "p50": 130.0,
+                "p75": 240.0,
+                "p95": 557.0
+              },
+              "share_below_8px": 0.0
+            },
+            "Czech": {
+              "boxes": 674,
+              "shorter_side_px": {
+                "p5": 36.27,
+                "p25": 58.13,
+                "p50": 89.6,
+                "p75": 142.93,
+                "p95": 226.13
+              },
+              "share_below_8px": 0.0
+            },
+            "India": {
+              "boxes": 2667,
+              "shorter_side_px": {
+                "p5": 42.67,
+                "p25": 78.22,
+                "p50": 144.0,
+                "p75": 256.0,
+                "p95": 392.89
+              },
+              "share_below_8px": 0.0
+            },
+            "Japan": {
+              "boxes": 6585,
+              "shorter_side_px": {
+                "p5": 34.13,
+                "p25": 61.87,
+                "p50": 117.33,
+                "p75": 253.87,
+                "p95": 503.47
+              },
+              "share_below_8px": 0.0
+            },
+            "Norway": {
+              "boxes": 4614,
+              "shorter_side_px": {
+                "p5": 7.27,
+                "p25": 16.03,
+                "p50": 30.52,
+                "p75": 57.77,
+                "p95": 140.7
+              },
+              "share_below_8px": 0.0642
+            },
+            "United_States": {
+              "boxes": 4533,
+              "shorter_side_px": {
+                "p5": 36.0,
+                "p25": 60.0,
+                "p50": 104.0,
+                "p75": 188.0,
+                "p95": 360.0
+              },
+              "share_below_8px": 0.0
+            }
+          }
+        }
+      }
+    }
+  }
+}
