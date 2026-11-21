@@ -362,3 +362,23 @@ def test_tiles_are_verified_against_the_dataset_they_were_cut_from(project: Data
     manifest.write_text(manifest.read_text() + "\n")
     checks = {c.name: c for c in verify_tiles(out, dataset, dataset.parents[2], archive=None, quick=True)}  # fmt: skip
     assert checks["tiles: source"].status == "fail"
+
+
+def test_reports_hold_no_machine_paths(project: DataConfig) -> None:
+    from roadvision.utils.handoff import scan
+
+    summary = build_tiles(project)
+    readme = write_report(summary, project)
+    root = Path(project.processed_dir).parents[2]
+    files = [
+        readme.parent / "summary.json",
+        readme.parent / "box_sizes.json",
+        Path(project.tiling.output_dir) / "summary.json",  # type: ignore[union-attr]
+    ]
+    for path in files:
+        text = path.read_text(encoding="utf-8")
+        assert str(root) not in text and json.dumps(str(root))[1:-1] not in text, path
+    assert summary["settings"]["output_dataset"] == "rdd2022_tiles512"
+    assert "output_dir" not in summary["settings"] and "report_dir" not in summary["settings"]
+    relative = [p.relative_to(root).as_posix() for p in files]
+    assert scan(root, relative, max_file_mb=5) == []

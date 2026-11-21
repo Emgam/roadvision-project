@@ -1,7 +1,5 @@
 {
   "settings": {
-    "output_dir": ".\\data\\processed\\rdd2022_tiles1024",
-    "report_dir": ".\\reports\\tiling",
     "tile_size": 1024,
     "overlap": 0.2,
     "size_tolerance": 0.05,
@@ -17,7 +15,8 @@
     "compare_imgsz": [
       640,
       960
-    ]
+    ],
+    "output_dataset": "rdd2022_tiles1024"
   },
   "source_dataset": "rdd2022_yolo",
   "source_manifest_md5": "33d87c1e5d89a39ec47d903466585882",

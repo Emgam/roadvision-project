@@ -304,8 +304,8 @@ stages:
       size: 9940
     - path: src/roadvision/data/tiling.py
       hash: md5
-      md5: 1f292627c77777679a605ae3d89740c5
-      size: 26783
+      md5: 98b8026a55bb24a31e220b9f5357d033
+      size: 27264
     params:
       configs/data.yaml:
         layout:
@@ -339,13 +339,13 @@ stages:
     outs:
     - path: data/processed/rdd2022_tiles1024
       hash: md5
-      md5: 61d5137cec56c13224df94a825fd6acf.dir
-      size: 3087363834
+      md5: 886d6eebaba2dab6917a32703a9de049.dir
+      size: 3087363674
       nfiles: 18296
     - path: reports/tiling
       hash: md5
-      md5: a77b55f980f110f9a6029f08acc627e2.dir
-      size: 28156
+      md5: 4ab923a927229f2f7aed85d4d581d939.dir
+      size: 27836
       nfiles: 4
   package:
     cmd: python -m roadvision.data.cli package
@@ -381,8 +381,8 @@ stages:
     deps:
     - path: data/processed/rdd2022_tiles1024
       hash: md5
-      md5: 61d5137cec56c13224df94a825fd6acf.dir
-      size: 3087363834
+      md5: 886d6eebaba2dab6917a32703a9de049.dir
+      size: 3087363674
       nfiles: 18296
     - path: src/roadvision/data/package.py
       hash: md5
@@ -395,13 +395,13 @@ stages:
     outs:
     - path: data/export/rdd2022_tiles1024.files.md5
       hash: md5
-      md5: 5b51984b9104bca4ca0c9ba92a0990ce
+      md5: e6ed1c31ac6aef4b045c57f56e243c65
       size: 1451473
     - path: data/export/rdd2022_tiles1024.zip
       hash: md5
-      md5: 109d11cd60e508310b10d397c604065e
-      size: 3091544478
+      md5: 2a8343f0be583aff9b86a2c9073955e0
+      size: 3091544318
     - path: data/export/rdd2022_tiles1024.zip.json
       hash: md5
-      md5: d15d922f103c5b41fb0c9a7d9e08c01e
+      md5: 88aec98d00f7f472f4aa19c196217aa9
       size: 553

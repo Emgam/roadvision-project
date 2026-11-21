@@ -341,6 +341,17 @@ def source_rows(plans: Sequence[ImagePlan]) -> list[list[object]]:
     ]  # fmt: skip
 
 
+def settings_record(tiling: TilingConfig) -> dict[str, Any]:
+    """The tiling settings as written to reports: no machine-specific absolute paths.
+
+    The configured folders are absolute once the config is bound to a project root, so
+    only the dataset folder's name is recorded; the report is identical on every machine.
+    """
+    record = tiling.model_dump(mode="json", exclude={"output_dir", "report_dir"})
+    record["output_dataset"] = Path(tiling.output_dir).name
+    return record
+
+
 def tiled_scale(plan: ImagePlan, tile_size: int) -> float:
     """Factor from the original image to what the network sees when training on tiles."""
     if not plan.tiled:
@@ -396,7 +407,7 @@ def summarize(plans: Sequence[ImagePlan], config: DataConfig) -> dict[str, Any]:
         lost_by_class.update(names[c] for c in plan.lost)
     tiled = [p for p in plans if p.tiled]
     return {
-        "settings": tiling.model_dump(mode="json"),
+        "settings": settings_record(tiling),
         "source_dataset": Path(config.processed_dir).name,
         "source_manifest_md5": _manifest_md5(config),
         "images_considered": len(plans),
@@ -626,7 +637,7 @@ def box_size_report(config: DataConfig) -> dict[str, Any]:
     assert tiling is not None
     reasons = Counter("tiled" if p.tiled else p.reason for p in plans)
     return {  # same keys and values as SIZE_KEYS of the full summary
-        "settings": tiling.model_dump(mode="json"),
+        "settings": settings_record(tiling),
         "source_dataset": Path(config.processed_dir).name,
         "images_considered": len(plans),
         "decisions": dict(sorted(reasons.items())),
