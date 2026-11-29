@@ -7,6 +7,7 @@
     roadvision-train evaluate  --config FILE [--split val|test] [--device 0] [--batch N]
                                [--save-predictions]
     roadvision-train report    [--split val|test] [--out DIR]
+    roadvision-train checkpoint --config FILE   # best.pt + model.json for `dvc add`
     roadvision-train export    [--experiments NAME ...] [--out FILE]
     roadvision-train ui        [--store DIR] [--port 5000]
     roadvision-train localize  [--store DIR]
@@ -33,6 +34,7 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from roadvision.training.callbacks import TrainingPaused
+from roadvision.training.checkpoint import CheckpointError, publish_checkpoint
 from roadvision.training.config import TrainConfig, load_train_config
 from roadvision.training.dataset import DatasetError
 from roadvision.training.environment import environment_info
@@ -164,6 +166,17 @@ def report_command(settings: Settings, args: argparse.Namespace) -> int:
     print(text)
     if out is not None:
         logger.info(f"report written to {out / 'README.md'}")
+    return 0
+
+
+def checkpoint_command(settings: Settings, args: argparse.Namespace) -> int:
+    """Put a finished run's best.pt and its records where DVC tracks models."""
+    out = publish_checkpoint(Path(args.config), settings)
+    folder = out.relative_to(settings.project_root).as_posix()
+    print(f"{folder}/ is ready. Version it with DVC and commit the pointer:")
+    print(f"  dvc add {folder}")
+    print(f"  dvc push {folder}.dvc")
+    print(f"  git add {folder}.dvc")
     return 0
 
 
@@ -329,6 +342,12 @@ def build_parser() -> argparse.ArgumentParser:
                         help="mAP50-95 margin for the cheapest-model choice")  # fmt: skip
     report.set_defaults(handler=report_command)
 
+    checkpoint = sub.add_parser(
+        "checkpoint", help="copy a finished run's best.pt + model.json to models/checkpoints/"
+    )
+    checkpoint.add_argument("--config", required=True, help="experiment YAML of a finished run")
+    checkpoint.set_defaults(handler=checkpoint_command)
+
     export = sub.add_parser("export", help="zip run folders + the MLflow store to hand back")
     export.add_argument(
         "--experiments", nargs="+", metavar="NAME", help="default: every run folder"
@@ -359,7 +378,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     setup_logging(settings.log_level, settings.log_format)
     try:
         return args.handler(settings, args)
-    except (ConfigError, DatasetError, EvaluationError, ReportError, TrainingError, FileNotFoundError) as exc:  # fmt: skip
+    except (CheckpointError, ConfigError, DatasetError, EvaluationError, ReportError, TrainingError, FileNotFoundError) as exc:  # fmt: skip
         logger.error(str(exc))
         return 2
 

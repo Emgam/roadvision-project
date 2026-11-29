@@ -232,22 +232,102 @@ through `roadvision-gpu`:
 
 How the data is prepared and shared: [`docs/DATASET_PREPARATION.md`](docs/DATASET_PREPARATION.md).
 
-### Training on Colab or Kaggle
+### Training on Google Colab
 
-`notebooks/train_colab.ipynb` runs the same command on a cloud GPU. On your PC:
+[`notebooks/train_colab.ipynb`](notebooks/train_colab.ipynb) runs the project's own commands
+on a Colab GPU. It contains no training code. The dataset comes from the existing DVC remote
+with `dvc pull`, MLflow records the run, and the final model is versioned with DVC.
 
-```bash
-roadvision-data package    # data/export/rdd2022_yolo.zip + .json (deterministic, MD5-checked on arrival)
-git archive --format=zip --prefix=roadvision/ -o data/export/roadvision-code.zip HEAD
+**Credentials.** None are needed:
+
+- the repository is public, so it is cloned without a token;
+- the DVC remote is the Google Drive folder `roadvision-dvc`, reached through Colab's Drive
+  mount, which shows a Google sign-in prompt;
+- nothing goes into Colab Secrets.
+
+If the folder was shared with you, open **Shared with me** in drive.google.com, right-click
+`roadvision-dvc` and choose **Organize** > **Add shortcut** > **My Drive**. With Editor access
+you can also push models to it.
+
+**Before the first run, on your PC.** This is done when
+`dvc status -c package package_tiles` prints "in sync":
+
+```bat
+dvc push package package_tiles
+git push
 ```
 
-Upload the three files to `My Drive/roadvision/` (Colab) or to a private Kaggle dataset,
-open the notebook and choose **Run all**; do the same again after a disconnect. On Colab, the run folders
-are written to Drive. The MLflow store stays on the VM's local disk and is copied to
-Drive after every epoch (`ROADVISION_MLFLOW_MIRROR`). To browse those runs on your PC,
-download the Drive folder `mlflow` as `mlflow-colab` and run
-`roadvision-train ui --store mlflow-colab`. The paths stored in the database are rewritten
-for your machine first.
+**In Colab:**
+
+1. Open
+   `https://colab.research.google.com/github/Emgam/roadvision-project/blob/main/notebooks/train_colab.ipynb`.
+2. Choose **Runtime** > **Change runtime type** > **T4 GPU**.
+3. Set `CONFIG` in the first code cell; it defaults to E1.
+4. Choose **Runtime** > **Run all**, and allow the Drive access.
+5. After a disconnect or a `SESSION_HOURS` pause, choose **Run all** again. Training resumes
+   from the last epoch in the same MLflow run. It also goes back to the git commit the run
+   started on, which the run state file records.
+
+The notebook runs these commands, so the same run can be reproduced in any shell:
+
+```bash
+git clone https://github.com/Emgam/roadvision-project.git /content/roadvision && cd /content/roadvision
+git checkout <commit>                                   # main, or the run's code.git_commit
+pip install -e ".[train]" -c constraints/train.txt      # Colab's CUDA PyTorch is kept
+dvc remote add --local --force --default gdrive /content/drive/MyDrive/roadvision-dvc
+export ROADVISION_RUNS_DIR=/content/drive/MyDrive/roadvision/runs        # last.pt survives a disconnect
+export ROADVISION_MLFLOW_DIR=/content/mlflow                             # SQLite on the local disk
+export ROADVISION_MLFLOW_MIRROR=/content/drive/MyDrive/roadvision/mlflow # copied to Drive every epoch
+python -m roadvision.gpu pull                           # dvc pull package (+ --tiles for E4), restore, verify
+roadvision-env --train
+roadvision-train run --config configs/train/E1_yolo11n_640_rfs.yaml --device 0 --workers 2
+roadvision-train evaluate --config configs/train/E1_yolo11n_640_rfs.yaml --device 0
+roadvision-train checkpoint --config configs/train/E1_yolo11n_640_rfs.yaml
+dvc add models/checkpoints/E1_yolo11n_640_rfs
+dvc push models/checkpoints/E1_yolo11n_640_rfs.dvc
+```
+
+**Where everything ends up:**
+
+| What | Where |
+|---|---|
+| Run folder: `last.pt`, `best.pt`, `metrics.json`, `coco_val/`, plots, `train.log`, `roadvision_run.json`, `environment.json` | `My Drive/roadvision/runs/<experiment>/` |
+| MLflow store: parameters, per-epoch metrics, artifacts including `best.pt` and `last.pt`, whole-image evaluation | `My Drive/roadvision/mlflow/` (a copy, refreshed after every epoch) |
+| The model: `best.pt` and `model.json` | the DVC remote, plus the pointer `My Drive/roadvision/dvc-pointers/<experiment>.dvc` |
+
+**Afterwards, on your PC:**
+
+1. Copy the pointer into `models/checkpoints/` and commit it.
+2. Run `dvc pull models/checkpoints/<experiment>.dvc` to get the model.
+3. To browse the runs in MLflow, download the Drive folder `mlflow` as `mlflow-colab` and run
+   `roadvision-train ui --store mlflow-colab`. The paths stored in the database are rewritten
+   for your machine first.
+
+**What makes a run reproducible.** Each run records the following in MLflow:
+
+- `code.git_commit` and `code.git_dirty`;
+- the dataset's DVC and manifest hashes (`dataset.dvc_md5`, `dataset.manifest_md5`) and its
+  `dataset.split_id`;
+- every value of the experiment file and the file's SHA-256 (`config.sha256`);
+- the seed (`train.seed`);
+- the Python, PyTorch, Ultralytics, MLflow and DVC versions;
+- the GPU and `env.runtime` (`colab`, `kaggle` or `local`).
+
+The run ID is written to `metrics.json`. `models/checkpoints/<experiment>/model.json` repeats
+what is needed for the published model. The notebook changes no training parameter. One
+difference is still logged: Colab's T4 trains with mixed precision, while a GTX 16xx trains
+without it (`train.amp_effective`).
+
+### Training on Kaggle
+
+Kaggle cannot reach a Google Drive DVC remote. For Kaggle,
+[`notebooks/train_kaggle.ipynb`](notebooks/train_kaggle.ipynb) uses zips uploaded as a private
+dataset instead. Create them on your PC:
+
+```bash
+roadvision-data package    # data/export/rdd2022_yolo.zip + .json (MD5-checked against dvc.lock on arrival)
+git archive --format=zip --prefix=roadvision/ -o data/export/roadvision-code.zip HEAD
+```
 
 ## Configuration
 
@@ -299,7 +379,7 @@ roadvision/
 ├── data/               # DVC-managed; see data/README.md (only ID lists go to Git)
 ├── docs/               # classmate GPU guide, dataset preparation, experiments, handoff
 ├── models/             # DVC-managed weights; see models/README.md
-├── notebooks/          # train_colab.ipynb: the training command on Colab / Kaggle GPUs
+├── notebooks/          # train_colab.ipynb (Colab: DVC pull + MLflow), train_kaggle.ipynb
 ├── reports/data/       # validation report, statistics and figures (committed)
 ├── reports/dataset/    # split report and annotated samples (committed)
 ├── reports/tiling/     # tiling report and box-size comparison (committed, `tile` stage)
@@ -331,8 +411,10 @@ imports as `roadvision.*` instead of the ambiguous `src.*`.
 - Data is versioned by the DVC pipeline. Raw data is the output of the `download` stage,
   so any machine can rebuild it from the official source, and `dvc.lock` proves the
   result is identical. Training machines get the packaged dataset from the DVC remote
-  (`dvc pull package`) instead. Selected checkpoints and ONNX models will be versioned with
-  DVC; training checkpoints travel with their MLflow run (`roadvision-train export`).
+  (`dvc pull package`) instead. A selected model is versioned with DVC
+  (`roadvision-train checkpoint`, then `dvc add` / `dvc push`; one pointer per experiment
+  in `models/checkpoints/`). Training checkpoints travel with their MLflow run
+  (`roadvision-train export`).
 
 ## Licensing notes
 

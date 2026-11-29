@@ -82,6 +82,7 @@ class RunState:
     sessions: int = 1
     stopping_reason: str = ""  # max_epochs, early_stopping, paused, interrupted, failed
     gpu_mem_peak_gb: float = 0.0
+    git_commit: str = ""  # code the run started with ("" for runs started before it was kept)
 
     @staticmethod
     def load(run_dir: Path) -> RunState | None:
@@ -530,9 +531,17 @@ def _execute(config: TrainConfig, config_path: Path, sha: str, settings: Setting
         run_id=state.mlflow_run_id if state else None,
     )
     new_mlflow_run = state is None or tracker.run_id != state.mlflow_run_id
+    commit = code_version(root)["git_commit"]
     if state is None:
-        state = RunState(config.experiment.name, sha, tracker.run_id, "running")
+        state = RunState(config.experiment.name, sha, tracker.run_id, "running", git_commit=commit)
     else:
+        if state.git_commit and commit != state.git_commit:
+            logger.warning(
+                f"{config.experiment.name} started on commit {state.git_commit[:12]}, this "
+                f"session runs {commit[:12]}: check out the original commit to resume with "
+                "the same code (the Colab notebook does this itself)"
+            )
+            tracker.set_tags({f"code.git_commit_session{state.sessions + 1}": commit})
         if new_mlflow_run:  # the store was lost (e.g. not mirrored): record the link
             tracker.set_tags({"continues_lost_run": state.mlflow_run_id})
             state.mlflow_run_id = tracker.run_id

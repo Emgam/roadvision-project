@@ -1,4 +1,7 @@
-"""The cloud-GPU notebook: valid, output-free, and in step with the commands it calls."""
+"""The Kaggle notebook (uploaded zips): valid, output-free, in step with the commands it calls.
+
+The Colab notebook, which pulls the dataset with DVC, is tested in test_colab_notebook.py.
+"""
 
 from __future__ import annotations
 
@@ -14,7 +17,7 @@ from roadvision.data import cli as data_cli
 from roadvision.training import cli as train_cli
 from roadvision.training.config import load_train_config
 
-NOTEBOOK = Path(__file__).resolve().parents[1] / "notebooks" / "train_colab.ipynb"
+NOTEBOOK = Path(__file__).resolve().parents[1] / "notebooks" / "train_kaggle.ipynb"
 
 
 @pytest.fixture(scope="module")

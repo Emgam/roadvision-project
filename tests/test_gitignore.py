@@ -44,6 +44,9 @@ MUST_BE_IGNORED = [
     "data/processed/rdd2022_tiles1024/images/train/Norway_000001__x00000_y00000.jpg",
     "data/export/rdd2022_tiles1024.zip",
     "dist/roadvision_gpu_training_ready.zip",
+    "models/checkpoints/E1_yolo11n_640_rfs/best.pt",
+    "models/checkpoints/E1_yolo11n_640_rfs/model.json",
+    "models/checkpoints/.gitignore",
 ]
 
 MUST_BE_TRACKED = [
@@ -73,6 +76,8 @@ MUST_BE_TRACKED = [
     "constraints/train.txt",
     "docs/CLASSMATE_GPU_TRAINING_GUIDE.md",
     "configs/train/E1_yolo11n_640_rfs.yaml",
+    "models/checkpoints/E1_yolo11n_640_rfs.dvc",
+    "notebooks/train_colab.ipynb",
 ]
 
 

@@ -14,6 +14,28 @@ Every exported model will ship with a metadata file (model version, class map, i
 size, training run id) so the API can report exactly what it serves.
 
 During training, each run keeps its own weights in `runs/<experiment>/weights/`
-(`last.pt` for resuming, `best.pt` for evaluation), and `best.pt` is also stored as an
-artifact of its MLflow run. A checkpoint moves to `models/checkpoints/` only once it has been
-selected on measured results.
+(`last.pt` for resuming, `best.pt` for evaluation). Both are also stored as artifacts of
+the MLflow run.
+
+To version a finished run's model with DVC, on any machine (the Colab notebook does this
+itself):
+
+```bash
+roadvision-train checkpoint --config configs/train/E1_yolo11n_640_rfs.yaml
+dvc add models/checkpoints/E1_yolo11n_640_rfs
+dvc push models/checkpoints/E1_yolo11n_640_rfs.dvc
+git add models/checkpoints/E1_yolo11n_640_rfs.dvc
+```
+
+`models/checkpoints/<experiment>/` then holds the following:
+
+- `best.pt`;
+- `model.json`: the weights' SHA-256, the classes, the input size, the best epoch, the
+  MLflow run ID, the git commit the run started on, the config file and its SHA-256, the
+  seed, the dataset's DVC and manifest hashes, and the validation metrics;
+- copies of `metrics.json`, `dataset.json`, `environment.json` and, if evaluated, the
+  whole-image metrics.
+
+Each experiment has its own pointer file, so models published on different machines never
+conflict. Anyone with the remote gets the exact bytes back with
+`dvc pull models/checkpoints/<experiment>.dvc`.

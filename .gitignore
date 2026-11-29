@@ -16,6 +16,11 @@
 !/models/README.md
 !/models/.gitignore
 !/models/*.dvc
+# Selected checkpoints (`roadvision-train checkpoint` + `dvc add`): one DVC pointer per
+# experiment is committed; the folders themselves are in DVC.
+!/models/checkpoints/
+/models/checkpoints/*
+!/models/checkpoints/*.dvc
 
 # Weight / export formats anywhere in the tree (e.g. yolo11n.pt auto-downloaded to the cwd)
 *.pt

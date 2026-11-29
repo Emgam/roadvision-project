@@ -8,6 +8,7 @@ import platform
 import shutil
 import subprocess
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -21,8 +22,19 @@ PACKAGES = (
     "albumentations",
     "mlflow",
     "numpy",
+    "dvc",
 )
-COMMIT_ENV = "ROADVISION_GIT_COMMIT"  # set by the Colab notebook from the code archive
+COMMIT_ENV = "ROADVISION_GIT_COMMIT"  # set by the Kaggle notebook from the code archive
+
+
+def runtime_name(environ: Mapping[str, str] | None = None) -> str:
+    """Where the code runs: ``colab``, ``kaggle`` or ``local`` (logged as ``env.runtime``)."""
+    environ = os.environ if environ is None else environ
+    if "COLAB_RELEASE_TAG" in environ or "COLAB_GPU" in environ:
+        return "colab"
+    if "KAGGLE_KERNEL_RUN_TYPE" in environ or "KAGGLE_URL_BASE" in environ:
+        return "kaggle"
+    return "local"
 
 
 def _git(args: list[str], cwd: Path) -> str | None:
@@ -60,6 +72,7 @@ def environment_info() -> dict[str, Any]:
         "cpu_count": os.cpu_count() or 0,
         "ram_gb": round(total_ram, 1) if total_ram else None,
         "packages": versions,
+        "runtime": runtime_name(),
         "executable": sys.executable,
         "device": "cpu",
     }
@@ -83,6 +96,7 @@ def environment_params(code: dict[str, str], env: dict[str, Any]) -> dict[str, s
     params["env.cpu"] = str(env.get("cpu", "unknown"))
     params["env.ram_gb"] = str(env.get("ram_gb") or "unknown")
     params["env.platform"] = str(env.get("platform", "unknown"))
-    for package in ("torch", "ultralytics", "albumentations", "mlflow"):
+    params["env.runtime"] = str(env.get("runtime", "unknown"))
+    for package in ("torch", "ultralytics", "albumentations", "mlflow", "dvc"):
         params[f"env.{package}"] = env["packages"].get(package, "unknown")
     return params

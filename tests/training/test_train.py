@@ -52,6 +52,7 @@ def test_fresh_run_trains_evaluates_and_finishes(harness: Harness) -> None:
         "sessions": 1,
         "stopping_reason": "max_epochs",  # all epochs ran (no early stopping)
         "gpu_mem_peak_gb": 0.0,  # no CUDA in the tests
+        "git_commit": "unknown",  # the test project is not a Git repository
     }
 
 
