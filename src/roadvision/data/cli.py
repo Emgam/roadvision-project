@@ -10,6 +10,7 @@
     roadvision-data package     [--tiles] [--out FILE]
     roadvision-data restore     --archive FILE [--dest DIR]
     roadvision-data verify      [--archive FILE] [--tiles] [--quick]
+    roadvision-data inspect     [--subset dev50] [--json FILE]   # recount, read-only
 
 download, validate, convert, subset, protocols, tile, package and package_tiles are the DVC
 pipeline stages (see ``dvc.yaml``), run with ``dvc repro``. Another machine gets the
@@ -47,7 +48,13 @@ from roadvision.data.tiling import (
     write_report,
 )
 from roadvision.data.validate import DatasetStructureError, Severity, validate_dataset
-from roadvision.data.verify import render, verify_dataset, verify_tiles
+from roadvision.data.verify import (
+    inspect_subset,
+    render,
+    render_inspection,
+    verify_dataset,
+    verify_tiles,
+)
 from roadvision.training.dataset import DatasetError, describe_dataset
 from roadvision.utils.config import ConfigError, DataConfig, load_data_config
 from roadvision.utils.log import get_logger, setup_logging
@@ -236,6 +243,22 @@ def run_verify(config: DataConfig, settings: Settings, args: argparse.Namespace)
     return 2 if any(c.status == "fail" for c in checks) else 0
 
 
+def run_inspect(config: DataConfig, settings: Settings, args: argparse.Namespace) -> int:
+    if args.subset not in config.subsets:
+        raise SubsetError(
+            f"unknown subset {args.subset!r}; configured: {', '.join(config.subsets)}"
+        )
+    info = inspect_subset(
+        Path(config.processed_dir),
+        Path(config.subsets_dir) / args.subset,
+        [config.class_names[k] for k in sorted(config.class_names)],
+    )
+    print(render_inspection(info))
+    if args.json:
+        Path(args.json).write_text(json.dumps(info, indent=2) + "\n", encoding="utf-8")
+    return 0 if info["ok"] else 2
+
+
 def run_package(config: DataConfig, settings: Settings, args: argparse.Namespace) -> int:
     if args.tiles:
         _tiling(config)
@@ -332,6 +355,13 @@ def build_parser() -> argparse.ArgumentParser:
         "--quick", action="store_true", help="skip the zip MD5 and the per-file checksums"
     )
     verify.set_defaults(handler=run_verify)
+
+    inspect = sub.add_parser(
+        "inspect", help="recount a subset from the files: images, boxes, classes, countries, size"
+    )
+    inspect.add_argument("--subset", default="dev50", help="configured subset (default: dev50)")
+    inspect.add_argument("--json", help="also write the numbers to this JSON file")
+    inspect.set_defaults(handler=run_inspect)
     return parser
 
 

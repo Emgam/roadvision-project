@@ -36,7 +36,7 @@ TRAIN_KEYS = {
     "amp", "plots", "hsv_h", "hsv_s", "hsv_v", "degrees", "translate", "scale", "shear",
     "perspective", "flipud", "fliplr", "mosaic", "mixup", "copy_paste", "cls_pw",
 }  # fmt: skip
-MACHINE_KEYS = {"data", "device", "workers", "save_dir", "augmentations"}
+MACHINE_KEYS = {"data", "device", "workers", "save_dir", "augmentations", "cache"}
 RESUME_ALLOWED = {"imgsz", "batch", "device", "close_mosaic", "augmentations", "workers",
                   "patience", "time", "plots", "save_dir"}  # fmt: skip
 

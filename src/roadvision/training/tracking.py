@@ -22,6 +22,9 @@ same mirror would each delete the other's runs. Two guards prevent it:
 * a generation number (``sync.json`` in the mirror, ``mirror_sync.json`` locally): a push
   is refused when the mirror changed since this store last pulled or pushed it.
 
+Before its first push, each session also keeps the mirror's database as it found it in
+``backups/`` (the newest five), so even a wrong push can be undone by hand.
+
 On a synced folder (Google Drive) both are best effort over a delay of seconds to a minute:
 they stop the real mistakes (a second Colab tab, a classmate starting while you train, a
 stale runtime coming back), not two starts within the same few seconds.
@@ -58,6 +61,8 @@ MARKER_NAME = "store.json"
 LOCK_NAME = "session.lock"  # in the mirror: which session may write it
 SYNC_NAME = "sync.json"  # in the mirror: generation of the last push
 LOCAL_SYNC_NAME = "mirror_sync.json"  # in the local store: generation it last synced with
+BACKUPS_NAME = "backups"  # in the mirror: the database as each session found it
+BACKUPS_KEPT = 5
 LEASE_TTL_S = 300.0  # a lease not refreshed for 5 minutes belongs to a dead session
 HEARTBEAT_S = 60.0
 # One identity per process: a process may reopen the tracker without locking itself out.
@@ -352,6 +357,7 @@ class StoreMirror:
         self.mirror = LocalStore(mirror)
         self.lease = lease
         self.refused = False
+        self.backed_up = False
 
     # generation: how many pushes the mirror has received (0 for a mirror older than this)
     def mirror_generation(self) -> int:
@@ -408,6 +414,8 @@ class StoreMirror:
                 self.refused = True
             return False
         generation = self.mirror_generation() + 1
+        if not self.backed_up:
+            self.backup()
         copy_sqlite(self.local.db_path, self.mirror.db_path)
         copy_new_files(self.local.artifacts_path, self.mirror.artifacts_path)
         marker = self.local.path / MARKER_NAME
@@ -417,6 +425,26 @@ class StoreMirror:
         _write_json(self.mirror.path / SYNC_NAME, {"generation": generation, "host": socket.gethostname(), "pushed": now, "pushed_utc": _iso(now)})  # fmt: skip
         self._set_local_generation(generation)
         return True
+
+    def backup(self) -> Path | None:
+        """Keep the mirror's database as this session found it (the newest few are kept).
+
+        The mirror's database is only ever replaced whole (atomic rename), so a plain copy
+        is a consistent snapshot; it never involves SQLite on the synced folder.
+        """
+        self.backed_up = True
+        if not self.mirror.db_path.is_file():
+            return None
+        folder = self.mirror.path / BACKUPS_NAME
+        folder.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+        target = folder / f"mlflow-{stamp}-push{self.mirror_generation():06d}.db"
+        partial = target.with_name(target.name + ".partial")
+        shutil.copyfile(self.mirror.db_path, partial)
+        os.replace(partial, target)
+        for old in sorted(folder.glob("mlflow-*.db"))[:-BACKUPS_KEPT]:
+            old.unlink(missing_ok=True)
+        return target
 
     def close(self) -> None:
         if self.lease is not None:

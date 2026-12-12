@@ -336,3 +336,20 @@ def test_the_heartbeat_thread_keeps_the_lease_fresh_and_stops_on_release(tmp_pat
         time.sleep(0.02)
     held.release()
     assert not (tmp_path / LOCK_NAME).exists() and held._thread is None
+
+
+def test_each_session_backs_up_the_mirror_once_before_its_first_push(tmp_path: Path) -> None:
+    drive = tmp_path / "drive"
+    local = LocalStore(tmp_path / "local")
+    make_store(local.path, local.root_uri)
+    first = StoreMirror(local, drive)
+    first.push()  # nothing to back up yet
+    assert not (drive / "backups").exists()
+    for session in range(7):
+        mirror = StoreMirror(local, drive)
+        assert mirror.push() and mirror.push()  # pushed every epoch, backed up once
+        names = sorted(p.name for p in (drive / "backups").glob("*.db"))
+        assert len(names) == min(session + 1, 5)
+    newest = sorted((drive / "backups").glob("*.db"))[-1]
+    assert rows(newest, "runs", "run_uuid") == rows(drive / DB_NAME, "runs", "run_uuid")
+    assert not list((drive / "backups").glob("*.partial"))

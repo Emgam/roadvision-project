@@ -1,0 +1,68 @@
+# Colab E2: colab_E1 continued to 50 epochs in total, ONLY if colab_E1's validation mAP50-95
+# was still improving at epoch 30 (the notebook checks; nothing starts it automatically).
+#
+# Ultralytics cannot extend the epoch count of a finished run, so this is a continuation by
+# fine-tuning: it starts from colab_E1's best.pt as versioned by DVC (models/checkpoints/
+# colab_E1_yolo11n_dev50_640/best.pt, made by `roadvision-train checkpoint`) and trains 20
+# more epochs with a fresh optimizer, no warm-up and a learning rate that starts at 0.002 and
+# ends at 0.0001, colab_E1's final rate. It is close to, not identical to, a single 50-epoch
+# run. MLflow records the SHA-256 of the starting model (model.weights_sha256).
+#
+# Validated by roadvision.training.config.TrainConfig (unknown keys are rejected). Machine
+# choices are command-line options of `roadvision-train run`: --batch (halve it after CUDA
+# out of memory; it resumes), --workers, --session-hours (pause, resumable), --max-hours
+# (total budget: end early, evaluated) and --cache disk. notebooks/train_colab.ipynb sets
+# them for a T4.
+#
+# Trained on dev50 (half of the training split, every class and country kept in proportion)
+# and validated on the COMPLETE validation split, like E1-E5; not comparable with E0, which
+# trains on the full split with the default augmentation.
+
+experiment:
+  id: CE2
+  name: colab_E2_yolo11n_dev50_640_continue
+  description: "Colab E2 - colab_E1 continued for 20 more epochs from its best.pt (50 in total)"
+
+model:
+  weights: models/checkpoints/colab_E1_yolo11n_dev50_640/best.pt
+
+data:
+  dataset: data/processed/rdd2022_yolo/dataset.yaml
+  train_subset: dev50     # half of the training split; val/test complete
+  sampling:
+    strategy: repeat_factor   # images with rare classes listed more often (labels unchanged)
+    threshold: 0.25           # classes in >= 25% of images are not oversampled
+    max_repeat: 3.0
+
+train:
+  epochs: 20              # 30 (colab_E1) + 20 = 50
+  patience: 10            # stop after 10 epochs without validation improvement
+  imgsz: 640
+  batch: 16               # as colab_E1
+  optimizer: SGD          # explicit: `auto` would ignore lr0/momentum
+  lr0: 0.002              # fine-tuning a trained model, not from COCO weights
+  lrf: 0.05               # final rate 0.002 x 0.05 = 0.0001, where colab_E1 ended
+  momentum: 0.937
+  weight_decay: 0.0005
+  warmup_epochs: 0.0      # the model is already trained
+  cos_lr: false
+  close_mosaic: 10        # mosaic off for the last 10 epochs
+  seed: 0
+  deterministic: true
+  amp: true               # Ultralytics turns it off itself on GTX 16xx (logged as train.amp_effective)
+
+augmentation:             # profile road_damage_v1 (identical in every E experiment)
+  hsv_h: 0.015
+  hsv_s: 0.5              # milder colour jitter than the default 0.7
+  hsv_v: 0.3              # milder brightness jitter than the default 0.4
+  degrees: 5.0            # small rotations: dashcam roads are rarely level
+  translate: 0.1
+  scale: 0.3              # gentler than 0.5: thin cracks vanish when shrunk too much
+  shear: 0.0
+  perspective: 0.0
+  flipud: 0.0             # never upside down: the road is always at the bottom
+  fliplr: 0.5
+  mosaic: 0.5             # half the batches: mosaic shrinks already small objects
+  mixup: 0.0
+  copy_paste: 0.0
+  albumentations: default

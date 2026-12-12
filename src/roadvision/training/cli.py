@@ -1,8 +1,8 @@
 """RoadVision training: train experiments and browse their MLflow runs.
 
     roadvision-train run --config configs/train/yolo11n_baseline.yaml [--device 0]
-                         [--workers N] [--batch N] [--session-hours H] [--restart]
-                         [--allow-cpu]
+                         [--workers N] [--batch N] [--session-hours H] [--max-hours H]
+                         [--cache disk] [--restart] [--allow-cpu]
     roadvision-train compare   --config FILE [FILE ...] [--metric mAP50-95]
     roadvision-train evaluate  --config FILE [--split val|test] [--device 0] [--batch N]
                                [--save-predictions]
@@ -17,7 +17,8 @@
 refuses to overwrite a finished one (unless --restart). It refuses to train on the CPU
 unless the experiment is a smoke test or --allow-cpu is given.
 
-Exit codes: 0 finished, 2 error, 3 paused by --session-hours (run it again to continue).
+Exit codes: 0 finished, 2 error, 3 paused by --session-hours (run it again to continue),
+4 CUDA out of memory (run it again with a smaller --batch: it resumes).
 """
 
 from __future__ import annotations
@@ -61,6 +62,12 @@ from roadvision.utils.settings import Settings, get_settings
 
 logger = get_logger("roadvision.training")
 EXIT_PAUSED = 3
+EXIT_OUT_OF_MEMORY = 4  # CUDA out of memory: run again with a smaller --batch (it resumes)
+
+
+def is_cuda_out_of_memory(exc: BaseException) -> bool:
+    """torch.OutOfMemoryError (a RuntimeError), recognised without importing torch."""
+    return type(exc).__name__ == "OutOfMemoryError" or "CUDA out of memory" in str(exc)
 
 
 def cuda_available() -> bool:
@@ -101,11 +108,21 @@ def run_command(settings: Settings, args: argparse.Namespace) -> int:
         device=args.device,
         workers=args.workers,
         session_hours=args.session_hours,
+        max_hours=args.max_hours,
         restart=args.restart,
         batch=args.batch,
+        cache=args.cache,
     )
     try:
         result = run_training(Path(args.config), settings, options)
+    except RuntimeError as exc:
+        if not is_cuda_out_of_memory(exc):
+            raise
+        logger.error(
+            f"CUDA out of memory at batch {args.batch or config.train.batch}: run the same "
+            "command with a smaller --batch (e.g. half); training resumes from the last epoch"
+        )
+        return EXIT_OUT_OF_MEMORY
     except TrainingPaused as exc:
         logger.warning(str(exc))
         return EXIT_PAUSED
@@ -151,13 +168,19 @@ def compare_command(settings: Settings, args: argparse.Namespace) -> int:
 
 def evaluate_command(settings: Settings, args: argparse.Namespace) -> int:
     """Whole-image COCO-style metrics of a trained experiment (sliced inference if tiled)."""
-    outcome = evaluate_experiment(
-        Path(args.config),
-        settings,
-        split=args.split,
-        predictor_factory=default_predictor_factory(args.device, args.batch),
-        save_predictions=args.save_predictions,
-    )
+    try:
+        outcome = evaluate_experiment(
+            Path(args.config),
+            settings,
+            split=args.split,
+            predictor_factory=default_predictor_factory(args.device, args.batch),
+            save_predictions=args.save_predictions,
+        )
+    except RuntimeError as exc:
+        if not is_cuda_out_of_memory(exc):
+            raise
+        logger.error("CUDA out of memory: run the same command with a smaller --batch")
+        return EXIT_OUT_OF_MEMORY
     print(f"{outcome.metrics_file}")
     return 0
 
@@ -171,7 +194,17 @@ def report_command(settings: Settings, args: argparse.Namespace) -> int:
     return 0
 
 
-STATE_KEYS = ("status", "epochs_done", "best_epoch", "sessions", "stopping_reason", "mlflow_run_id")
+STATE_KEYS = (
+    "status",
+    "epochs_done",
+    "best_epoch",
+    "sessions",
+    "stopping_reason",
+    "seconds_per_epoch",
+    "eta_hours",
+    "train_seconds",
+    "mlflow_run_id",
+)
 
 
 def show_command(settings: Settings, args: argparse.Namespace) -> int:
@@ -341,6 +374,16 @@ def build_parser() -> argparse.ArgumentParser:
         "--session-hours",
         type=_positive_hours,
         help="pause before this session has trained H hours (resume by running again)",
+    )
+    run.add_argument(
+        "--max-hours",
+        type=_positive_hours,
+        help="total training hours over all sessions: end early (evaluated) rather than exceed",
+    )
+    run.add_argument(
+        "--cache",
+        choices=["disk"],
+        help="Ultralytics image cache (.npy beside the images), chosen when a run starts",
     )
     run.add_argument(
         "--restart", action="store_true", help="start over (the old run folder is kept)"

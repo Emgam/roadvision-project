@@ -53,6 +53,8 @@ def test_fresh_run_trains_evaluates_and_finishes(harness: Harness) -> None:
         "stopping_reason": "max_epochs",  # all epochs ran (no early stopping)
         "gpu_mem_peak_gb": 0.0,  # no CUDA in the tests
         "git_commit": "unknown",  # the test project is not a Git repository
+        "seconds_per_epoch": 2.0,  # the fake's epochs take 2 s
+        "eta_hours": 0.0,
     }
 
 

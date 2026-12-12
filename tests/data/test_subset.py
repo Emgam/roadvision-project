@@ -301,3 +301,42 @@ def test_analysis_compares_full_training_split_and_selection(config: DataConfig)
     assert full["class_pairs"], "class co-occurrence is reported"
     report = (Path(config.subsets_dir) / "dev50" / "report.md").read_text(encoding="utf-8")
     assert "Images per country" in report and "Box sizes" in report
+
+
+# --------------------------------------------------------------------------- inspection
+def test_inspect_recounts_the_subset_from_the_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:  # fmt: skip
+    (tmp_path / "pyproject.toml").write_text("[project]\nname = 'x'\n", encoding="utf-8")
+    (tmp_path / "configs").mkdir()
+    (tmp_path / "configs" / "data.yaml").write_bytes((REPO / "configs" / "data.yaml").read_bytes())
+    rows = synthetic_images()
+    dataset = write_dataset(tmp_path, rows)
+    monkeypatch.setenv("ROADVISION_PROJECT_ROOT", str(tmp_path))
+    get_settings.cache_clear()
+    try:
+        assert cli.main(["subset"]) == 0
+        capsys.readouterr()
+        out = tmp_path / "dev50.json"
+        assert cli.main(["inspect", "--subset", "dev50", "--json", str(out)]) == 0
+        info = json.loads(out.read_text())
+        text = capsys.readouterr().out
+        assert "Integrity: OK" in text and "| Norway |" in text
+
+        selection = tmp_path / "data/subsets/dev50" / SELECTION_NAME
+        with selection.open(encoding="utf-8", newline="") as handle:
+            chosen = {r["stem"] for r in csv.DictReader(handle) if r["selected"] == "true"}
+        picked = [r for r in rows if r[0] == "train" and r[2] in chosen]
+        val = [r for r in rows if r[0] == "val"]
+        assert info["train"]["images"] == len(picked) and info["val"]["images"] == len(val)
+        assert info["train"]["boxes"] == sum(sum(r[3]) for r in picked)
+        assert info["train"]["instances_per_class"]["pothole"] == sum(r[3][3] for r in picked)
+        assert info["train"]["background_images"] == sum(not any(r[3]) for r in picked)
+        assert info["train"]["countries"]["Norway"]["images"] == sum(r[1] == "Norway" for r in picked)  # fmt: skip
+        assert info["storage_bytes"] > 0 and info["ok"] and info["problems"] == []
+
+        stem = sorted(chosen)[0]  # damage one selected label: integrity must fail
+        (dataset / "labels" / "train" / f"{stem}.txt").write_text("7 0.5 0.5 0.1 0.1\n")
+        assert cli.main(["inspect"]) == 2
+        assert "PROBLEM" in capsys.readouterr().out
+        assert cli.main(["inspect", "--subset", "nope"]) == 2
+    finally:
+        get_settings.cache_clear()

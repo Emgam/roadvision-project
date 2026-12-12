@@ -341,3 +341,30 @@ def test_cli_run_with_fakes_end_to_end_on_a_subset(harness: Harness, root: Path,
     monkeypatch.setattr(cli, "run_training", fakes)
     assert cli.main(["run", "--config", "configs/train/test.yaml", "--device", "0"]) == 0
     assert harness.state()["status"] == "finished"
+
+
+def test_time_boxed_colab_experiments_change_one_thing_each() -> None:
+    e1 = _config("E1_yolo11n_640_rfs")
+    c1 = _config("colab_E1_yolo11n_dev50_640")
+    c2 = _config("colab_E2_yolo11n_dev50_640_continue")
+    c3 = _config("colab_E3_yolo11n_dev50_tiles1024")
+    # colab E1 = the E1 recipe on a 30-epoch schedule sized for a T4
+    assert (c1.train.epochs, c1.train.patience, c1.train.batch, c1.train.imgsz) == (30, 10, 16, 640)
+    assert c1.train.amp and c1.model.weights == "yolo11n.pt"
+    shorter = {"epochs", "patience", "batch"}
+    assert c1.train.model_dump(exclude=shorter) == e1.train.model_dump(exclude=shorter)
+    assert c1.data == e1.data and c1.augmentation == e1.augmentation
+    assert c1.data.train_subset == "dev50" and c1.data.tiles is None
+    # colab E2 continues colab E1 from its DVC-versioned best.pt, up to 50 epochs in total
+    assert c2.model.weights == f"models/checkpoints/{c1.experiment.name}/best.pt"
+    assert c1.train.epochs + c2.train.epochs == 50
+    assert c2.train.warmup_epochs == 0 and c2.train.lr0 * c2.train.lrf == pytest.approx(c1.train.lr0 * c1.train.lrf)  # fmt: skip
+    tuned = {"epochs", "lr0", "lrf", "warmup_epochs"}
+    assert c2.train.model_dump(exclude=tuned) == c1.train.model_dump(exclude=tuned)
+    assert c2.data == c1.data and c2.augmentation == c1.augmentation
+    # colab E3: the existing 1024 px tiles, nothing else
+    assert c3.data.tiles == Path("data/processed/rdd2022_tiles1024") and c3.train.imgsz == 1024
+    assert c3.data.model_dump(exclude={"tiles"}) == c1.data.model_dump(exclude={"tiles"})
+    assert c3.train.model_dump(exclude={"imgsz"}) == c1.train.model_dump(exclude={"imgsz"})
+    names = {c.experiment.name for c in (c1, c2, c3)}
+    assert not names & {_config(n).experiment.name for n in ("E1_yolo11n_640_rfs", "yolo11n_baseline")}  # fmt: skip

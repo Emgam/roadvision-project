@@ -27,7 +27,13 @@ from pathlib import Path
 from typing import Any, Literal
 
 from roadvision.data.protocols import load_assignment, protocol_problems
-from roadvision.data.subset import SELECTION_NAME, SUMMARY_NAME, SubsetError, load_subset
+from roadvision.data.subset import (
+    SELECTION_NAME,
+    SUMMARY_NAME,
+    SubsetError,
+    file_sha256,
+    load_subset,
+)
 from roadvision.data.tiling import tiles_problems
 from roadvision.data.verify import manifest_checks, quick_problems
 from roadvision.training.callbacks import (
@@ -80,9 +86,13 @@ class RunState:
     best_epoch: int = 0
     train_seconds: float = 0.0
     sessions: int = 1
-    stopping_reason: str = ""  # max_epochs, early_stopping, paused, interrupted, failed
+    stopping_reason: str = (
+        ""  # max_epochs, early_stopping, time_budget, paused, interrupted, failed
+    )
     gpu_mem_peak_gb: float = 0.0
     git_commit: str = ""  # code the run started with ("" for runs started before it was kept)
+    seconds_per_epoch: float = 0.0  # measured pace (mean of the last 5 epochs)
+    eta_hours: float = 0.0  # remaining epochs at that pace (an upper bound: early stopping)
 
     @staticmethod
     def load(run_dir: Path) -> RunState | None:
@@ -102,12 +112,19 @@ class TrainOptions:
     device: str | None = None
     workers: int | None = None
     session_hours: float | None = None  # pause (resumable) before this budget runs out
+    # Total training hours for the experiment over all sessions: when the next epoch would
+    # exceed it, training ends for good (fewer epochs) and the model is evaluated.
+    max_hours: float | None = None
     restart: bool = False
     # Smaller batch when the GPU runs out of memory. Ultralytics accumulates gradients up
     # to its nominal batch of 64 (`nbs`), so this changes speed far more than results.
     batch: int | None = None
     # Peak GPU memory per epoch (tests inject a fake; default: torch.cuda statistics).
     memory_probe: Callable[[], float | None] | None = None
+    # Ultralytics image cache, "disk" only: decoded images saved as .npy beside the JPEGs on
+    # the first epoch (deterministic, unlike "ram"). Set at the start of a run; a resumed run
+    # keeps the checkpoint's choice, as Ultralytics does not accept `cache` on resume.
+    cache: str | None = None
 
     def machine_args(self) -> dict[str, Any]:
         """Ultralytics arguments that are also accepted when resuming."""
@@ -243,6 +260,9 @@ def _log_start(tracker: Tracker, config: TrainConfig, config_path: Path, sha: st
     params = {**config.flat_params(), **dataset.params(), **environment_params(code, env)}
     params["config.file"] = config_path.name
     params["config.sha256"] = sha
+    weights = resolve_weights(config.model.weights, project_root)
+    if Path(config.model.weights).parent != Path(".") and weights.is_file():
+        params["model.weights_sha256"] = file_sha256(weights)  # the model this run starts from
     params["dataset.mode"] = config.data.mode
     params["train.balancing"] = config.balancing
     record = subset_record(subset)
@@ -492,6 +512,14 @@ def run_training(
     mode, state = _plan(run_dir, RunState.load(run_dir), sha, options, resumable)
     if state is not None:
         _check_same_dataset(run_dir, dataset, subset)
+    if mode == "fresh" and Path(config.model.weights).parent != Path("."):
+        weights = resolve_weights(config.model.weights, root)
+        if not weights.is_file():
+            raise TrainingError(
+                f"{weights} not found: this experiment starts from another run's model. Create "
+                "it with `roadvision-train checkpoint --config <that run's config>` or get it "
+                f"with `dvc pull {Path(config.model.weights).parent}.dvc`."
+            )
     run_dir.mkdir(parents=True, exist_ok=True)
     with log_to_file(run_dir / LOG_FILE):
         logger.info(f"{config.experiment.name}: {mode} ({run_dir}), dataset {config.data.mode}")
@@ -643,6 +671,8 @@ def _train(mode: str, config: TrainConfig, settings: Settings, options: TrainOpt
     def on_epoch(report: EpochReport) -> None:
         state.epochs_done = report.epoch
         state.train_seconds += report.seconds
+        state.seconds_per_epoch = round(epoch_logger.seconds_per_epoch or 0.0, 1)
+        state.eta_hours = round(epoch_logger.eta_hours or 0.0, 3)
         if report.is_best:
             state.best_epoch = report.epoch
         if report.gpu_mem_gb is not None:
@@ -668,6 +698,8 @@ def _train(mode: str, config: TrainConfig, settings: Settings, options: TrainOpt
         strict_train_images=bool(prepared and prepared.expected_train_images is not None),
         class_names=dataset.names if dataset else None,
         memory_probe=options.memory_probe or cuda_memory_gb,
+        budget_hours=options.max_hours,
+        spent_seconds=state.train_seconds,
     )
     args = config.ultralytics_args()
     if mode == "fresh":
@@ -675,6 +707,9 @@ def _train(mode: str, config: TrainConfig, settings: Settings, options: TrainOpt
         weights.parent.mkdir(parents=True, exist_ok=True)
         model = model_factory(str(weights))
         call = {"data": str(data_yaml), "save_dir": str(run_dir), **args}
+        if options.cache:
+            call["cache"] = options.cache
+            tracker.set_tags({"train.cache": options.cache})
     else:
         # Every learning setting comes from the checkpoint. `augmentations` (accepted on
         # resume) is passed again so Albumentations stays off whatever the checkpoint holds.

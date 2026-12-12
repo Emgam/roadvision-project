@@ -1,0 +1,67 @@
+# Colab E3 (optional, only if time and a GPU remain): colab_E1 on the EXISTING 1024 px tiles
+# (DVC stage package_tiles, already built and pushed): Norway's 4000 px images are cut into
+# tiles at half scale, every other image is used whole, all at imgsz 1024. Nothing is
+# preprocessed again. One factor changes against colab_E1: the input resolution and tiling.
+# An epoch costs more than colab_E1's (1024^2 / 640^2 = 2.56x the pixels per image); measure
+# it in the notebook before committing a session. Compare it with colab_E1 through
+# `roadvision-train evaluate` (whole validation images, sliced inference for Norway).
+#
+# Validated by roadvision.training.config.TrainConfig (unknown keys are rejected). Machine
+# choices are command-line options of `roadvision-train run`: --batch (halve it after CUDA
+# out of memory; it resumes), --workers, --session-hours (pause, resumable), --max-hours
+# (total budget: end early, evaluated) and --cache disk. notebooks/train_colab.ipynb sets
+# them for a T4.
+#
+# Trained on dev50 (half of the training split, every class and country kept in proportion)
+# and validated on the COMPLETE validation split, like E1-E5; not comparable with E0, which
+# trains on the full split with the default augmentation.
+
+experiment:
+  id: CE3
+  name: colab_E3_yolo11n_dev50_tiles1024
+  description: "Colab E3 - YOLO11n 1024 on the existing tiles (Norway tiled), dev50, 30 epochs"
+
+model:
+  weights: yolo11n.pt
+
+data:
+  dataset: data/processed/rdd2022_yolo/dataset.yaml
+  train_subset: dev50     # half of the training split; val/test complete
+  tiles: data/processed/rdd2022_tiles1024   # the existing tiles (DVC stage package_tiles)
+  sampling:
+    strategy: repeat_factor   # images with rare classes listed more often (labels unchanged)
+    threshold: 0.25           # classes in >= 25% of images are not oversampled
+    max_repeat: 3.0
+
+train:
+  epochs: 30              # time-boxed; colab_E2 continues to 50 if still improving
+  patience: 10            # stop after 10 epochs without validation improvement
+  imgsz: 1024
+  batch: 16               # a T4 (16 GB) with AMP; the notebook halves it on CUDA OOM
+  optimizer: SGD          # explicit: `auto` would ignore lr0/momentum
+  lr0: 0.01
+  lrf: 0.01
+  momentum: 0.937
+  weight_decay: 0.0005
+  warmup_epochs: 3.0
+  cos_lr: false
+  close_mosaic: 10        # mosaic off for the last 10 epochs
+  seed: 0
+  deterministic: true
+  amp: true               # Ultralytics turns it off itself on GTX 16xx (logged as train.amp_effective)
+
+augmentation:             # profile road_damage_v1 (identical in every E experiment)
+  hsv_h: 0.015
+  hsv_s: 0.5              # milder colour jitter than the default 0.7
+  hsv_v: 0.3              # milder brightness jitter than the default 0.4
+  degrees: 5.0            # small rotations: dashcam roads are rarely level
+  translate: 0.1
+  scale: 0.3              # gentler than 0.5: thin cracks vanish when shrunk too much
+  shear: 0.0
+  perspective: 0.0
+  flipud: 0.0             # never upside down: the road is always at the bottom
+  fliplr: 0.5
+  mosaic: 0.5             # half the batches: mosaic shrinks already small objects
+  mixup: 0.0
+  copy_paste: 0.0
+  albumentations: default

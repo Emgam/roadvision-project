@@ -11,6 +11,13 @@ limited to 12 hours): it stops right after an epoch's checkpoint is written, whi
 Ultralytics' own ``time=`` argument is not used for this, because it stretches or
 shrinks the learning-rate schedule to fit the time (which changes the result) and then
 ends the training for good.
+
+Time is measured, never assumed: after each epoch it logs the epoch's duration and the
+remaining time at that pace (``time/eta_h``, an upper bound since early stopping may end
+sooner), and after ``estimate_after`` epochs it states the estimate once in the log. With a
+total budget (``budget_hours``, summed epoch durations over every session) it ends the
+training for good, as early stopping does, when the next epoch would exceed it: the run is
+finished and evaluated with fewer epochs, recorded as ``stopping_reason=time_budget``.
 """
 
 from __future__ import annotations
@@ -21,6 +28,9 @@ from dataclasses import dataclass
 from typing import Any
 
 from roadvision.training.tracking import Tracker
+from roadvision.utils.log import get_logger
+
+logger = get_logger(__name__)
 
 MemoryProbe = Callable[[], float | None]
 
@@ -155,6 +165,9 @@ class EpochLogger:
         strict_train_images: bool = False,
         memory_probe: MemoryProbe = cuda_memory_gb,
         class_names: Mapping[int, str] | None = None,
+        budget_hours: float | None = None,
+        spent_seconds: float = 0.0,
+        estimate_after: int = 3,
     ) -> None:
         self.tracker = tracker
         self._on_epoch = on_epoch
@@ -165,6 +178,11 @@ class EpochLogger:
         self._strict_images = strict_train_images
         self._memory_probe = memory_probe
         self._class_names = dict(class_names or {})
+        self._budget_hours = budget_hours
+        self._spent = spent_seconds  # epoch time of earlier sessions (the run state's)
+        self._estimate_after = estimate_after
+        self.eta_hours: float | None = None
+        self.seconds_per_epoch: float | None = None
         self.stopping_reason: str | None = None
         self.peak_memory_gb: float | None = None
         self._started = clock()  # the budget counts from here (just before training starts)
@@ -233,15 +251,34 @@ class EpochLogger:
             metrics["gpu/mem_reserved_gb"] = memory
             self.peak_memory_gb = max(memory, self.peak_memory_gb or 0.0)
         step = int(trainer.epoch) + 1
+        epochs = int(getattr(trainer, "epochs", step) or step)
+        self._epoch_seconds.append(seconds)
+        self._spent += seconds
+        recent = self._epoch_seconds[-5:]  # the pace now (the first epoch includes warm-up)
+        pace = sum(recent) / len(recent)
+        self.seconds_per_epoch = pace
+        self.eta_hours = max(0, epochs - step) * pace / 3600
+        metrics["time/eta_h"] = self.eta_hours
+        metrics["time/spent_h"] = self._spent / 3600
         stopped = bool(getattr(trainer, "stop", False))
         if stopped:  # Ultralytics stops after the last epoch, or when patience runs out
-            epochs = int(getattr(trainer, "epochs", step) or step)
             self.stopping_reason = "max_epochs" if step >= epochs else "early_stopping"
+        elif self._budget_would_overrun(seconds):
+            trainer.stop = (
+                True  # Ultralytics ends the loop after this event, then evaluates best.pt
+            )
+            stopped = True
+            self.stopping_reason = "time_budget"
+            logger.warning(
+                f"time budget: {self._spent / 3600:.2f} h trained of {self._budget_hours:g} h, and "
+                f"an epoch takes {pace / 60:.1f} min: training ends after epoch {step} of {epochs}"
+            )
+        if len(self._epoch_seconds) == self._estimate_after and not stopped:
+            self._announce(step, epochs, pace)
         self.tracker.log_metrics(metrics, step=step)
         if self._on_epoch is not None:
             self._on_epoch(EpochReport(step, seconds, _is_best(trainer), memory, self.stopping_reason))  # fmt: skip
         self.tracker.sync()
-        self._epoch_seconds.append(seconds)
         if stopped:
             self.tracker.set_tags({"train.stopping_reason": self.stopping_reason or ""})
             self._loop_done = True
@@ -249,6 +286,37 @@ class EpochLogger:
             # The checkpoint of this epoch is already on disk (Ultralytics saves before
             # this event), and the loop has not finished, so last.pt is still resumable.
             raise TrainingPaused(step, float(self._session_hours or 0))
+
+    def _announce(self, step: int, epochs: int, pace: float) -> None:
+        """The measured estimate, once, with what will happen against each budget."""
+        message = (
+            f"measured {pace / 60:.1f} min per epoch (validation included) over the last "
+            f"{min(5, len(self._epoch_seconds))} epochs: the remaining {epochs - step} epochs "
+            f"need at most {self.eta_hours or 0:.1f} h"
+        )
+        if self._session_hours is not None:
+            left = self._session_hours - (self._clock() - self._started) / 3600
+            if (self.eta_hours or 0) > left:
+                message += (
+                    f"; this session has {left:.1f} h left, so it will pause after about "
+                    f"{int(left * 3600 // pace)} more epochs (run the same command to resume)"
+                )
+        if self._budget_hours is not None:
+            left = self._budget_hours - self._spent / 3600
+            if (self.eta_hours or 0) > left:
+                message += (
+                    f"; the total budget ({self._budget_hours:g} h) allows about "
+                    f"{int(max(0.0, left) * 3600 // pace)} more: training will end early "
+                    "(time_budget) and the model is still evaluated"
+                )
+        logger.info(message)
+        self.tracker.set_tags({"train.estimate": message})
+
+    def _budget_would_overrun(self, last: float) -> bool:
+        if self._budget_hours is None:
+            return False
+        mean = sum(self._epoch_seconds) / len(self._epoch_seconds)
+        return self._spent + max(mean, last) > self._budget_hours * 3600
 
     def _next_epoch_would_overrun(self) -> bool:
         if self._session_hours is None or not self._epoch_seconds:

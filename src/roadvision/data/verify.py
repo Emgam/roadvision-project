@@ -28,6 +28,7 @@ from typing import Any, Literal
 
 import yaml
 
+from roadvision.data.analysis import read_dataset
 from roadvision.data.package import (
     SIDECAR_NAME,
     checksums_path,
@@ -36,7 +37,7 @@ from roadvision.data.package import (
     sidecar_path,
 )
 from roadvision.data.protocols import protocol_problems
-from roadvision.data.subset import subset_problems
+from roadvision.data.subset import SELECTION_NAME, subset_problems
 from roadvision.data.tiling import tiles_problems
 
 IGNORED_SUFFIXES = {".cache", ".npy"}  # Ultralytics label caches, regenerated on demand
@@ -261,4 +262,108 @@ def render(checks: list[Check]) -> str:
     lines.append("")
     verdict = f"dataset NOT VERIFIED: {failed} check(s) failed" if failed else "dataset VERIFIED"
     lines.append(verdict)
+    return "\n".join(lines)
+
+
+# --------------------------------------------------------------------------- subset inspection
+def _composition(images: list[Any], class_names: list[str], root: Path) -> dict[str, Any]:
+    per_class = Counter[str]()
+    images_per_class = Counter[str]()
+    countries: dict[str, Counter[str]] = defaultdict(Counter)
+    size = 0
+    for image in images:
+        names = [class_names[b.class_id] for b in image.boxes]
+        per_class.update(names)
+        images_per_class.update(set(names))
+        countries[image.country]["images"] += 1
+        countries[image.country]["background"] += not image.boxes
+        for path in (root / image.image, root / image.label):
+            size += path.stat().st_size if path.is_file() else 0
+    background = sum(not i.boxes for i in images)
+    return {
+        "images": len(images),
+        "boxes": sum(per_class.values()),
+        "instances_per_class": {n: per_class.get(n, 0) for n in class_names},
+        "images_per_class": {n: images_per_class.get(n, 0) for n in class_names},
+        "background_images": background,
+        "background_share": round(background / len(images), 4) if images else None,
+        "countries": {
+            c: {"images": v["images"], "background": v["background"]}
+            for c, v in sorted(countries.items())
+        },
+        "bytes": size,
+    }
+
+
+def inspect_subset(dataset_root: Path, subset_dir: Path, class_names: list[str]) -> dict[str, Any]:
+    """What training on a subset reads, recounted from the files on disk (read-only).
+
+    Training images = the subset's selection; validation = the complete validation split.
+    Integrity: the selection belongs to this dataset and is unmodified, every label parses
+    (class id, five fields, coordinates inside the image), every image and label file is
+    present, and each image's object counts equal the ones recorded in the selection.
+    """
+    problems = subset_problems(subset_dir, dataset_root)
+    selection = subset_dir / SELECTION_NAME
+    if not selection.is_file() or not (dataset_root / "manifest.csv").is_file():
+        return {"subset": subset_dir.name, "problems": problems, "ok": False}
+    with selection.open(encoding="utf-8", newline="") as handle:
+        recorded = {r["stem"]: r for r in csv.DictReader(handle) if r["selected"] == "true"}
+    images, label_problems = read_dataset(dataset_root, len(class_names), ("train", "val"))
+    problems += label_problems[:20]
+    if len(label_problems) > 20:
+        problems.append(f"... and {len(label_problems) - 20} more label problems")
+    train = [i for i in images if i.split == "train" and i.stem in recorded]
+    val = [i for i in images if i.split == "val"]
+    missing = sorted(set(recorded) - {i.stem for i in train})
+    if missing:
+        problems.append(
+            f"{len(missing)} selected images are not in the dataset, e.g. {missing[:3]}"
+        )
+    absent = [
+        p for i in train + val for p in (i.image, i.label) if not (dataset_root / p).is_file()
+    ]
+    if absent:
+        problems.append(f"{len(absent)} image or label files missing, e.g. {absent[:3]}")
+    for image in train:
+        row, counts = recorded[image.stem], image.counts(len(class_names))
+        expected = [int(row.get(f"n_{n}", -1)) for n in class_names]
+        if expected != list(counts):
+            problems.append(f"{image.label}: objects per class {list(counts)}, selection says {expected}")  # fmt: skip
+            if len(problems) > 40:
+                break
+    train_info = _composition(train, class_names, dataset_root)
+    val_info = _composition(val, class_names, dataset_root)
+    return {
+        "subset": subset_dir.name,
+        "dataset": dataset_root.name,
+        "train": train_info,
+        "val": val_info,
+        "storage_bytes": train_info["bytes"] + val_info["bytes"],
+        "labels_checked": len(train) + len(val),
+        "boxes_checked": train_info["boxes"] + val_info["boxes"],
+        "problems": problems,
+        "ok": not problems,
+    }
+
+
+def render_inspection(info: Mapping[str, Any]) -> str:
+    if "train" not in info:
+        return f"subset {info['subset']}: NOT USABLE\n- " + "\n- ".join(info["problems"])
+    lines = [f"# Subset `{info['subset']}` of `{info['dataset']}` (recounted from the files)", ""]
+    lines += ["| | Train (subset) | Val (complete) |", "|---|---:|---:|"]
+    t, v = info["train"], info["val"]
+    lines.append(f"| images | {t['images']} | {v['images']} |")
+    lines.append(f"| bounding boxes | {t['boxes']} | {v['boxes']} |")
+    for name in t["instances_per_class"]:
+        lines.append(f"| {name} (instances / images) | {t['instances_per_class'][name]} / {t['images_per_class'][name]} | {v['instances_per_class'][name]} / {v['images_per_class'][name]} |")  # fmt: skip
+    lines.append(f"| background-only images | {t['background_images']} ({t['background_share']:.1%}) | {v['background_images']} ({v['background_share']:.1%}) |")  # fmt: skip
+    lines.append(f"| size on disk | {t['bytes'] / 1e9:.2f} GB | {v['bytes'] / 1e9:.2f} GB |")
+    lines += ["", "| Country | Train images | Background | Val images |", "|---|---:|---:|---:|"]
+    for country, c in t["countries"].items():
+        val_n = v["countries"].get(country, {}).get("images", 0)
+        lines.append(f"| {country} | {c['images']} | {c['background']} | {val_n} |")
+    verdict = "OK" if info["ok"] else f"{len(info['problems'])} PROBLEM(S)"
+    lines += ["", f"Integrity: {verdict} ({info['labels_checked']} label files, {info['boxes_checked']} boxes checked)."]  # fmt: skip
+    lines += [f"- {p}" for p in info["problems"]]
     return "\n".join(lines)

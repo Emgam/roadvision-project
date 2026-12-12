@@ -94,6 +94,8 @@ def test_epoch_metrics_combine_training_and_validation() -> None:
         "val/recall": (5, 0.3),
         "val/f1": (5, pytest.approx(0.4)),
         "time/epoch_s": (5, 100.0),
+        "time/eta_h": (5, 0.0),  # trainer.epochs defaults to the epoch reached
+        "time/spent_h": (5, 100.0 / 3600),
     }
     assert reports == [EpochReport(epoch=5, seconds=100.0, is_best=True)]
     assert run.syncs == 1
@@ -103,7 +105,7 @@ def test_epoch_without_loss_logs_validation_only() -> None:
     epoch_logger, run, _ = logger_for()
     epoch_logger.on_train_epoch_end(trainer(0, tloss=None, lr=None))
     epoch_logger.on_fit_epoch_end(trainer(0))
-    assert set(run.metrics) == {"val/precision", "val/recall", "val/f1", "time/epoch_s"}
+    assert set(run.metrics) == {"val/precision", "val/recall", "val/f1", "time/epoch_s", "time/eta_h", "time/spent_h"}  # fmt: skip
 
 
 def test_not_best_when_fitness_is_below_the_best_or_missing() -> None:
