@@ -232,37 +232,69 @@ through `roadvision-gpu`:
 
 How the data is prepared and shared: [`docs/DATASET_PREPARATION.md`](docs/DATASET_PREPARATION.md).
 
-### Training on Google Colab
+### Training on Google Colab (time-boxed: a first evaluated model in one session)
 
 [`notebooks/train_colab.ipynb`](notebooks/train_colab.ipynb) runs the project's own commands
-on a Colab GPU. It contains no training code. The dataset comes from the existing DVC remote
-with `dvc pull`, MLflow records the run, and the final model is versioned with DVC.
+on a Colab T4. It contains no training code and preprocesses nothing: the dataset version of
+`dvc.lock` comes from the existing DVC remote, training uses the committed `dev50` subset,
+MLflow records the run, and the final model is versioned with DVC.
 
-**Credentials.** None are needed:
+| Step | Config (`configs/train/`) | What | When |
+|---|---|---|---|
+| E1 | `colab_E1_yolo11n_dev50_640.yaml` | YOLO11n, dev50, 640 px, 30 epochs, patience 10, batch 16, AMP | first |
+| E2 | `colab_E2_yolo11n_dev50_640_continue.yaml` | E1 continued 20 more epochs (50 in total) from E1's DVC-versioned `best.pt` | only if the notebook says E1 was still improving |
+| E3 | `colab_E3_yolo11n_dev50_tiles1024.yaml` | E1 on the existing 1024 px tiles at 1024 px | optional |
 
-- the repository is public, so it is cloned without a token;
-- the DVC remote is the Google Drive folder `roadvision-dvc`, reached through Colab's Drive
-  mount, which shows a Google sign-in prompt;
-- nothing goes into Colab Secrets.
+All three keep the E1 recipe (repeat factor sampling, `road_damage_v1` augmentation) and
+validate on the complete validation split. Nothing starts E2 or E3 automatically.
 
-If the folder was shared with you, open **Shared with me** in drive.google.com, right-click
-`roadvision-dvc` and choose **Organize** > **Add shortcut** > **My Drive**. With Editor access
-you can also push models to it.
+**Time.** Nothing is promised in advance; it is measured. After every epoch the run logs its
+duration and the remaining time at that pace (`time/epoch_s`, `time/eta_h`), and after 3
+epochs it states the estimate once. Two limits, both optional:
 
-**Using a different Google account in Colab than on your PC.** The dataset stays in the
-`roadvision-dvc` folder of the account that Google Drive for desktop uses on your PC.
+- `--session-hours H` (`SESSION_HOURS`): pause after the last epoch that fits; **Run all**
+  resumes it from `last.pt`, in the same MLflow run;
+- `--max-hours H` (`MAX_TRAIN_HOURS`): a total over all sessions; when the next epoch would
+  exceed it, training ends for good, as early stopping does, and `best.pt` is still
+  evaluated (`stopping_reason = time_budget`).
 
-1. On that account, share the folder with the Colab account as **Editor** (Viewer is enough to
-   train, but not to push models).
-2. On the Colab account, open **Shared with me** and add the folder to **My Drive** as a shortcut.
-   If the Colab account already has its own `roadvision-dvc` folder, rename or delete it first.
-3. In the `drive.mount` pop-up, choose the Colab account. If the wrong Drive got mounted, set
-   `REMOUNT_DRIVE = True`.
+**GPU memory.** Batch 16 with mixed precision is the starting point on a T4. On CUDA out of
+memory, `roadvision-train run` exits with code 4 and the notebook runs it again with half
+the batch (down to `MIN_BATCH`). It resumes from the last finished epoch, and the batch actually
+used is logged (`train.batch_effective`).
 
-Before `dvc pull`, the notebook checks that the folder holds the files `dvc.lock` asks for. It
-names any file that is missing. Without write access, it trains but skips the model push. Run
-folders and the MLflow copy are per account (`My Drive/roadvision`): share that folder too, as
-a shortcut named `roadvision`, to continue runs started on the other account.
+**Loading speed.** The images are read from the Colab machine's own disk, never from Drive,
+with 2 dataloader workers (2 CPU cores). `CACHE = "disk"` (`--cache disk`) makes Ultralytics
+decode every image once into a `.npy` file beside it, about 20 GB for dev50 and validation.
+The notebook leaves it off until an epoch time shows it is worth it. The RAM cache is not
+offered: dev50 at 640 px needs more memory than a Colab machine has.
+
+**The `dev50` subset**, recounted from the label files by
+`roadvision-data inspect --subset dev50` (the notebook runs it and saves the numbers on
+Drive):
+
+| dev50 training images | Value |
+|---|---|
+| images | 15,361 of 30,703 (validation: all 3,840) |
+| bounding boxes | 22,123: longitudinal 10,540, transverse 4,706, alligator 4,266, pothole 2,611 |
+| images per country | Japan 4,203, Norway 3,266, India 3,083, United States 1,922, Czech 1,133, China Drone 961, China MotorBike 793 |
+| background-only images | 5,881 (38.3%, as in the full training split) |
+| fewest instances of one class in one country | 30 (transverse cracks, India) |
+| annotation check when it was built | 30,703 label files, 44,001 boxes, 0 problems |
+| size on disk | measured by `inspect` on the machine (images + labels, train and validation) |
+
+With repeat factor sampling, an epoch lists 16,702 images, 8.7% more than dev50. The extra
+lines repeat images that contain potholes and the rarer cracks.
+
+**MLflow, one writer at a time.** The store lives on the machine's disk, with a copy on Drive
+refreshed after every epoch. That copy is protected against two sessions:
+
+- a lease (`session.lock`, refreshed every minute): a second session refuses to start while
+  another one holds it, and a dead session's lease expires after 5 minutes;
+- a push counter (`sync.json`): a session never overwrites a copy that another session
+  updated after it.
+
+Each session also keeps the copy as it found it in `backups/` (the newest five).
 
 **Before the first run, on your PC.** This is done when
 `dvc status -c package package_tiles` prints "in sync":
@@ -277,11 +309,18 @@ git push
 1. Open
    `https://colab.research.google.com/github/Emgam/roadvision-project/blob/main/notebooks/train_colab.ipynb`.
 2. Choose **Runtime** > **Change runtime type** > **T4 GPU**.
-3. Set `CONFIG` in the first code cell; it defaults to E1.
-4. Choose **Runtime** > **Run all**, and allow the Drive access.
-5. After a disconnect or a `SESSION_HOURS` pause, choose **Run all** again. Training resumes
-   from the last epoch in the same MLflow run. It also goes back to the git commit the run
-   started on, which the run state file records.
+3. Keep `CONFIG` at E1 the first time. Optionally set `SESSION_HOURS` or `MAX_TRAIN_HOURS`.
+4. Choose **Runtime** > **Run all**. In the Drive pop-up, choose the account that Google Drive
+   for desktop uses on your PC. If another account's Drive gets mounted, set
+   `REMOUNT_DRIVE = True` and run all again.
+5. After a disconnect, a pause or an out-of-memory error, choose **Run all** again. Training
+   resumes from the last epoch in the same MLflow run, on the commit the run started on.
+6. The last cell says whether E2 is worth running.
+
+The notebook checks the DVC remote before pulling: it names every file `dvc.lock` asks for
+that is missing. It downloads the dataset only when this machine does not already have it.
+After `dvc push`, it checks that the remote holds every file of the model. Without write
+access to the remote (a shared folder with Viewer access), it trains but does not push.
 
 The notebook runs these commands, so the same run can be reproduced in any shell:
 
@@ -293,13 +332,14 @@ dvc remote add --local --force --default gdrive /content/drive/MyDrive/roadvisio
 export ROADVISION_RUNS_DIR=/content/drive/MyDrive/roadvision/runs        # last.pt survives a disconnect
 export ROADVISION_MLFLOW_DIR=/content/mlflow                             # SQLite on the local disk
 export ROADVISION_MLFLOW_MIRROR=/content/drive/MyDrive/roadvision/mlflow # copied to Drive every epoch
-python -m roadvision.gpu pull                           # dvc pull package (+ --tiles for E4), restore, verify
+python -m roadvision.gpu pull --if-needed               # dvc pull package (+ --tiles for E3), restore, verify
 roadvision-env --train
-roadvision-train run --config configs/train/E1_yolo11n_640_rfs.yaml --device 0 --workers 2
-roadvision-train evaluate --config configs/train/E1_yolo11n_640_rfs.yaml --device 0
-roadvision-train checkpoint --config configs/train/E1_yolo11n_640_rfs.yaml
-dvc add models/checkpoints/E1_yolo11n_640_rfs
-dvc push models/checkpoints/E1_yolo11n_640_rfs.dvc
+roadvision-data inspect --subset dev50
+roadvision-train run --config configs/train/colab_E1_yolo11n_dev50_640.yaml --device 0 --workers 2 --batch 16
+roadvision-train evaluate --config configs/train/colab_E1_yolo11n_dev50_640.yaml --device 0
+roadvision-train checkpoint --config configs/train/colab_E1_yolo11n_dev50_640.yaml
+dvc add models/checkpoints/colab_E1_yolo11n_dev50_640
+dvc push models/checkpoints/colab_E1_yolo11n_dev50_640.dvc
 ```
 
 **Where everything ends up:**
@@ -307,7 +347,8 @@ dvc push models/checkpoints/E1_yolo11n_640_rfs.dvc
 | What | Where |
 |---|---|
 | Run folder: `last.pt`, `best.pt`, `metrics.json`, `coco_val/`, plots, `train.log`, `roadvision_run.json`, `environment.json` | `My Drive/roadvision/runs/<experiment>/` |
-| MLflow store: parameters, per-epoch metrics, artifacts including `best.pt` and `last.pt`, whole-image evaluation | `My Drive/roadvision/mlflow/` (a copy, refreshed after every epoch) |
+| MLflow store: parameters, per-epoch metrics, artifacts including `best.pt` and `last.pt`, whole-image evaluation | `My Drive/roadvision/mlflow/` (a copy, refreshed after every epoch; `backups/` keeps five) |
+| The dev50 inspection | `My Drive/roadvision/reports/dev50_inspection.json` |
 | The model: `best.pt` and `model.json` | the DVC remote, plus the pointer `My Drive/roadvision/dvc-pointers/<experiment>.dvc` |
 
 **Afterwards, on your PC:**
@@ -324,6 +365,8 @@ dvc push models/checkpoints/E1_yolo11n_640_rfs.dvc
 - the dataset's DVC and manifest hashes (`dataset.dvc_md5`, `dataset.manifest_md5`) and its
   `dataset.split_id`;
 - every value of the experiment file and the file's SHA-256 (`config.sha256`);
+- the subset's selection SHA-256 (`dataset.subset_selection_sha256`) and, for E2, the SHA-256
+  of the model it starts from (`model.weights_sha256`);
 - the seed (`train.seed`);
 - the Python, PyTorch, Ultralytics, MLflow and DVC versions;
 - the GPU and `env.runtime` (`colab`, `kaggle` or `local`).
