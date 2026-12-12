@@ -7,6 +7,7 @@
     roadvision-train evaluate  --config FILE [--split val|test] [--device 0] [--batch N]
                                [--save-predictions]
     roadvision-train report    [--split val|test] [--out DIR]
+    roadvision-train show      --config FILE   # what `run` would do next (no torch needed)
     roadvision-train checkpoint --config FILE   # best.pt + model.json for `dvc add`
     roadvision-train export    [--experiments NAME ...] [--out FILE]
     roadvision-train ui        [--store DIR] [--port 5000]
@@ -48,6 +49,7 @@ from roadvision.training.tracking import (
     ARTIFACTS_NAME,
     DB_NAME,
     LocalStore,
+    MirrorBusyError,
     copy_sqlite,
     localize_store,
 )
@@ -166,6 +168,38 @@ def report_command(settings: Settings, args: argparse.Namespace) -> int:
     print(text)
     if out is not None:
         logger.info(f"report written to {out / 'README.md'}")
+    return 0
+
+
+STATE_KEYS = ("status", "epochs_done", "best_epoch", "sessions", "stopping_reason", "mlflow_run_id")
+
+
+def show_command(settings: Settings, args: argparse.Namespace) -> int:
+    """What `run` would train, and where that run stands, without importing torch."""
+    config = load_train_config(Path(args.config), settings.project_root)
+    run_dir = settings.runs_path / config.experiment.name
+    state = _read_json(run_dir / STATE_FILE)
+    last = run_dir / "weights" / "last.pt"
+    if not state:
+        next_step = "start a new training"
+    elif state.get("status") == "finished":
+        next_step = "nothing: finished (--restart trains again, keeping the old folder)"
+    elif state.get("status") == "trained":
+        next_step = "evaluate the trained model"
+    else:
+        next_step = "resume from last.pt" if last.is_file() else "start over (no last.pt)"
+    info = {
+        "experiment": config.experiment.name,
+        "model": config.model.weights,
+        "mode": config.data.mode,
+        "tiles": str(config.data.tiles) if config.data.tiles else None,
+        "balancing": config.balancing,
+        "ultralytics_args": config.ultralytics_args(),
+        "run_dir": str(run_dir),
+        "state": {k: state.get(k) for k in STATE_KEYS} if state else None,
+        "next_run_will": next_step,
+    }
+    print(json.dumps(info, indent=2, default=str))
     return 0
 
 
@@ -342,6 +376,10 @@ def build_parser() -> argparse.ArgumentParser:
                         help="mAP50-95 margin for the cheapest-model choice")  # fmt: skip
     report.set_defaults(handler=report_command)
 
+    show = sub.add_parser("show", help="the validated experiment and where its run stands")
+    show.add_argument("--config", required=True, help="experiment YAML")
+    show.set_defaults(handler=show_command)
+
     checkpoint = sub.add_parser(
         "checkpoint", help="copy a finished run's best.pt + model.json to models/checkpoints/"
     )
@@ -378,7 +416,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     setup_logging(settings.log_level, settings.log_format)
     try:
         return args.handler(settings, args)
-    except (CheckpointError, ConfigError, DatasetError, EvaluationError, ReportError, TrainingError, FileNotFoundError) as exc:  # fmt: skip
+    except (CheckpointError, ConfigError, DatasetError, EvaluationError, MirrorBusyError, ReportError, TrainingError, FileNotFoundError) as exc:  # fmt: skip
         logger.error(str(exc))
         return 2
 

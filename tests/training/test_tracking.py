@@ -3,16 +3,23 @@
 from __future__ import annotations
 
 import json
+import logging
 import shutil
 import sqlite3
+import time
 from contextlib import closing
 from pathlib import Path
 
 import pytest
 
 from roadvision.training.tracking import (
+    DB_NAME,
+    LOCK_NAME,
     MARKER_NAME,
+    SYNC_NAME,
     LocalStore,
+    MirrorBusyError,
+    MirrorLease,
     StoreMirror,
     copy_new_files,
     copy_sqlite,
@@ -216,3 +223,116 @@ def test_mlflow_tracker_logs_resumes_mirrors_and_moves(tmp_path: Path) -> None:
     assert pc_run.info.status == "FINISHED"
     assert pc_run.info.artifact_uri.startswith(LocalStore(moved).artifacts_uri)
     assert [f.path for f in pc.list_artifacts(run_id, "training")] == ["training/metrics.json"]
+
+
+# --------------------------------------------------------------------------- one writer per mirror
+class Clock:
+    def __init__(self) -> None:
+        self.now = 1_000_000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def lease(folder: Path, owner: str, clock: Clock) -> MirrorLease:
+    return MirrorLease(folder, ttl=300, heartbeat=0, clock=clock, owner=owner)
+
+
+def test_a_second_session_is_refused_while_the_first_holds_the_mirror(tmp_path: Path) -> None:
+    clock, drive = Clock(), tmp_path / "drive" / "mlflow"
+    first, second = lease(drive, "colab-a", clock), lease(drive, "colab-b", clock)
+    first.acquire()
+    assert json.loads((drive / LOCK_NAME).read_text())["owner"] == "colab-a"
+    clock.now += 299
+    with pytest.raises(MirrorBusyError, match=r"in use by another session.*expires in 1 s"):
+        second.acquire()
+    assert first.ensure() is True  # the holder renews its lease ...
+    clock.now += 200
+    with pytest.raises(MirrorBusyError):
+        second.acquire()  # ... so it stays refused
+    first.release()
+    assert not (drive / LOCK_NAME).exists()
+    second.acquire()  # released: free at once
+    assert first.ensure() is False  # and the first session may no longer write
+
+
+def test_the_lease_of_a_dead_session_expires(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:  # fmt: skip
+    clock, drive = Clock(), tmp_path / "drive"
+    lease(drive, "dead-runtime", clock).acquire()  # never released: the VM disappeared
+    clock.now += 301
+    with caplog.at_level(logging.WARNING):
+        lease(drive, "new-runtime", clock).acquire()
+    assert "taking over the expired MLflow mirror lease" in caplog.text
+    assert json.loads((drive / LOCK_NAME).read_text())["owner"] == "new-runtime"
+
+
+def test_the_same_process_may_reopen_and_a_damaged_lock_counts_as_held(tmp_path: Path) -> None:
+    clock, drive = Clock(), tmp_path / "drive"
+    lease(drive, "me", clock).acquire()
+    lease(drive, "me", clock).acquire()  # re-entrant for one owner
+    (drive / LOCK_NAME).write_text("{half a fi")  # mid-sync
+    with pytest.raises(MirrorBusyError):  # unknown owner, file just written: not taken
+        MirrorLease(drive, ttl=1e9, heartbeat=0, owner="other").acquire()
+
+
+def test_a_push_never_overwrites_a_mirror_that_another_session_advanced(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:  # fmt: skip
+    drive = tmp_path / "drive" / "mlflow"
+    a = LocalStore(tmp_path / "colab_a" / "mlflow")
+    make_store(a.path, a.root_uri)
+    mirror_a = StoreMirror(a, drive)
+    assert mirror_a.push() is True
+    assert json.loads((drive / SYNC_NAME).read_text())["generation"] == 1
+
+    mirror_b = StoreMirror(LocalStore(tmp_path / "colab_b" / "mlflow"), drive)
+    assert mirror_b.pull() is True  # B starts from A's runs
+    with closing(sqlite3.connect(mirror_b.local.db_path)) as connection, connection:
+        connection.execute("INSERT INTO runs VALUES ('b_run', 'x')")
+    assert mirror_b.push() is True  # generation 2: the mirror now holds B's run
+
+    with closing(sqlite3.connect(a.db_path)) as connection, connection:
+        connection.execute("INSERT INTO runs VALUES ('a_run', 'x')")
+    assert "push 2" in (mirror_a.conflict() or "")
+    with caplog.at_level(logging.ERROR):
+        assert mirror_a.push() is False  # A is behind: pushing would delete b_run
+        assert mirror_a.push() is False
+    assert caplog.text.count("MLflow mirror NOT updated") == 1  # said once, not every epoch
+    assert "b_run" in rows(drive / DB_NAME, "runs", "run_uuid")
+    assert "a_run" not in rows(drive / DB_NAME, "runs", "run_uuid")
+
+
+def test_a_push_checks_the_lease_too(tmp_path: Path) -> None:
+    clock, drive = Clock(), tmp_path / "drive"
+    local = LocalStore(tmp_path / "local")
+    make_store(local.path, local.root_uri)
+    mine = lease(drive, "me", clock)
+    mine.acquire()
+    mirror = StoreMirror(local, drive, mine)
+    assert mirror.push() is True
+    clock.now += 400  # this session stalled; another one took the mirror over
+    lease(drive, "other", clock).acquire()
+    assert mirror.push() is False
+    mirror.close()
+    assert json.loads((drive / LOCK_NAME).read_text())["owner"] == "other"  # not released
+
+
+def test_mirrors_written_before_generations_existed_still_work(tmp_path: Path) -> None:
+    drive = tmp_path / "drive"
+    old = LocalStore(tmp_path / "old")
+    make_store(old.path, old.root_uri)
+    StoreMirror(old, drive).push()
+    (drive / SYNC_NAME).unlink()  # a mirror made by the previous version
+    fresh = StoreMirror(LocalStore(tmp_path / "new"), drive)
+    assert fresh.pull() is True and fresh.local_generation() == 0
+    assert fresh.conflict() is None and fresh.push() is True
+
+
+def test_the_heartbeat_thread_keeps_the_lease_fresh_and_stops_on_release(tmp_path: Path) -> None:
+    held = MirrorLease(tmp_path, ttl=5, heartbeat=0.05, owner="beating")
+    held.acquire()
+    first = json.loads((tmp_path / LOCK_NAME).read_text())["heartbeat"]
+    deadline = time.time() + 5
+    while json.loads((tmp_path / LOCK_NAME).read_text())["heartbeat"] == first:
+        assert time.time() < deadline, "no heartbeat"
+        time.sleep(0.02)
+    held.release()
+    assert not (tmp_path / LOCK_NAME).exists() and held._thread is None

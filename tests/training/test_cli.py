@@ -10,6 +10,7 @@ import pytest
 from roadvision.training import cli
 from roadvision.training.callbacks import TrainingPaused
 from roadvision.training.dataset import DatasetError
+from roadvision.training.tracking import MirrorBusyError
 from roadvision.training.train import TrainingError, TrainOptions, run_training
 from roadvision.utils.config import ConfigError
 from roadvision.utils.settings import get_settings
@@ -57,6 +58,7 @@ def test_run_passes_machine_options(root: Path, monkeypatch: pytest.MonkeyPatch)
         (DatasetError("missing"), 2),
         (ConfigError("bad"), 2),
         (FileNotFoundError("weights"), 2),
+        (MirrorBusyError("in use by another session"), 2),
     ],
 )
 def test_exit_codes(root: Path, monkeypatch: pytest.MonkeyPatch, error: Exception, code: int) -> None:  # fmt: skip
@@ -91,6 +93,27 @@ def test_run_pause_resume_and_refuse(harness: Harness, root: Path, monkeypatch: 
     assert (harness.run_dir / "metrics.json").is_file()
     assert cli.main(["run", "--config", CONFIG]) == 2  # finished: needs --restart
     assert harness.state()["sessions"] == 3
+
+
+def test_show_tells_what_the_next_run_will_do(harness: Harness, root: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:  # fmt: skip
+    import json
+
+    def show() -> dict[str, Any]:
+        capsys.readouterr()
+        assert cli.main(["show", "--config", CONFIG]) == 0
+        return json.loads(capsys.readouterr().out)
+
+    first = show()
+    assert first["next_run_will"] == "start a new training" and first["state"] is None
+    assert first["experiment"] == "test_run" and "epochs" in first["ultralytics_args"]
+    fakes = partial(run_training, model_factory=harness.world.factory, tracker_factory=harness.store.open, resumable=json_resumable)  # fmt: skip
+    monkeypatch.setattr(cli, "run_training", fakes)
+    assert cli.main(["run", "--config", CONFIG, "--session-hours", "0.000001"]) == 3
+    paused = show()
+    assert paused["next_run_will"] == "resume from last.pt"
+    assert paused["state"]["stopping_reason"] == "paused" and paused["state"]["sessions"] == 1
+    assert cli.main(["run", "--config", CONFIG]) == 0
+    assert show()["next_run_will"].startswith("nothing: finished")
 
 
 def test_localize_and_ui_use_the_configured_store(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip

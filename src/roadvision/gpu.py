@@ -1,7 +1,7 @@
 """``roadvision-gpu``: the one command a training machine needs (Windows and Linux alike).
 
     roadvision-gpu check                       # Python, CUDA PyTorch, GPU, DVC remote, data
-    roadvision-gpu pull   [--tiles]            # dvc pull the packaged dataset(s), then unpack
+    roadvision-gpu pull   [--tiles] [--if-needed]  # dvc pull + unpack + verify the dataset(s)
     roadvision-gpu verify [--tiles]            # prove the data is the approved version
     roadvision-gpu list                        # experiments, their configs and status
     roadvision-gpu train  E1 [--model n|s] [--device 0] [--batch N] [--workers N]
@@ -59,6 +59,13 @@ def pull(settings: Settings, args: argparse.Namespace, external: Runner) -> int:
         logger.error('dvc is not installed: pip install -e ".[train]" (see the guide)')
         return 2
     stages = _archives(settings, args.tiles)
+    if args.if_needed:
+        present = _present(args.tiles)
+        stages = [stage for stage, ok in zip(stages, present, strict=False) if not ok]
+        if not stages:
+            logger.info("the dataset(s) are already here and match dvc.lock: nothing to pull")
+            return 0
+        logger.info("to pull: " + ", ".join(stage for stage, _ in stages))
     code = external(["dvc", "pull", *[stage for stage, _ in stages]])
     if code:
         logger.error("dvc pull failed: check the remote with `roadvision-gpu check`")
@@ -68,6 +75,14 @@ def pull(settings: Settings, args: argparse.Namespace, external: Runner) -> int:
         if code:
             return code
     return verify(settings, args, external)
+
+
+def _present(tiles: bool) -> list[bool]:
+    """Quick verification of each dataset `pull` would fetch (no checksum of every file)."""
+    present = [data_cli.main(["verify", "--quick"]) == 0]
+    if tiles:
+        present.append(present[0] and data_cli.main(["verify", "--tiles", "--quick"]) == 0)
+    return present
 
 
 def verify(settings: Settings, args: argparse.Namespace, external: Runner) -> int:
@@ -147,6 +162,12 @@ def build_parser() -> argparse.ArgumentParser:
     ):
         command = sub.add_parser(name, help=text)
         command.add_argument("--tiles", action="store_true", help="also the tiled dataset (E4)")
+        if name == "pull":
+            command.add_argument(
+                "--if-needed",
+                action="store_true",
+                help="skip each dataset that is already unpacked and matches dvc.lock",
+            )
         command.set_defaults(handler=handler)
     sub.add_parser("list", help="experiments and their status").set_defaults(handler=list_experiments)  # fmt: skip
 

@@ -90,3 +90,17 @@ def test_pull_stops_when_dvc_fails(project: YoloProject) -> None:
 
 def test_console_script_is_declared() -> None:
     assert 'roadvision-gpu = "roadvision.gpu:main"' in (ROOT / "pyproject.toml").read_text()
+
+
+def test_pull_if_needed_fetches_only_what_is_missing(project: YoloProject) -> None:
+    calls: list[Sequence[str]] = []
+
+    def fake_dvc(command: Sequence[str]) -> int:
+        calls.append(list(command))
+        return 1
+
+    assert gpu.main(["pull", "--if-needed"], external=fake_dvc) == 0  # dataset already here
+    assert calls == []
+    shutil.rmtree(project.dataset_root)  # a new Colab machine
+    assert gpu.main(["pull", "--if-needed"], external=fake_dvc) == 1
+    assert calls == [["dvc", "pull", "package"]]
