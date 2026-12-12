@@ -183,6 +183,7 @@ class EpochLogger:
         self._estimate_after = estimate_after
         self.eta_hours: float | None = None
         self.seconds_per_epoch: float | None = None
+        self._pace_epochs = 0
         self.stopping_reason: str | None = None
         self.peak_memory_gb: float | None = None
         self._started = clock()  # the budget counts from here (just before training starts)
@@ -254,8 +255,10 @@ class EpochLogger:
         epochs = int(getattr(trainer, "epochs", step) or step)
         self._epoch_seconds.append(seconds)
         self._spent += seconds
-        recent = self._epoch_seconds[-5:]  # the pace now (the first epoch includes warm-up)
+        # the pace now: the last 5 epochs, leaving out this session's first (it warms up)
+        recent = self._epoch_seconds[1:][-5:] or self._epoch_seconds
         pace = sum(recent) / len(recent)
+        self._pace_epochs = len(recent)
         self.seconds_per_epoch = pace
         self.eta_hours = max(0, epochs - step) * pace / 3600
         metrics["time/eta_h"] = self.eta_hours
@@ -264,9 +267,9 @@ class EpochLogger:
         if stopped:  # Ultralytics stops after the last epoch, or when patience runs out
             self.stopping_reason = "max_epochs" if step >= epochs else "early_stopping"
         elif self._budget_would_overrun(seconds):
-            trainer.stop = (
-                True  # Ultralytics ends the loop after this event, then evaluates best.pt
-            )
+            # Ultralytics checks `stop` right after this event: it ends the loop, then
+            # validates best.pt, as after early stopping.
+            trainer.stop = True
             stopped = True
             self.stopping_reason = "time_budget"
             logger.warning(
@@ -291,7 +294,7 @@ class EpochLogger:
         """The measured estimate, once, with what will happen against each budget."""
         message = (
             f"measured {pace / 60:.1f} min per epoch (validation included) over the last "
-            f"{min(5, len(self._epoch_seconds))} epochs: the remaining {epochs - step} epochs "
+            f"{self._pace_epochs} epochs: the remaining {epochs - step} epochs "
             f"need at most {self.eta_hours or 0:.1f} h"
         )
         if self._session_hours is not None:

@@ -86,12 +86,11 @@ class RunState:
     best_epoch: int = 0
     train_seconds: float = 0.0
     sessions: int = 1
-    stopping_reason: str = (
-        ""  # max_epochs, early_stopping, time_budget, paused, interrupted, failed
-    )
+    # max_epochs, early_stopping, time_budget, paused, interrupted, failed
+    stopping_reason: str = ""
     gpu_mem_peak_gb: float = 0.0
     git_commit: str = ""  # code the run started with ("" for runs started before it was kept)
-    seconds_per_epoch: float = 0.0  # measured pace (mean of the last 5 epochs)
+    seconds_per_epoch: float = 0.0  # measured pace (the last 5 epochs, not a session's first)
     eta_hours: float = 0.0  # remaining epochs at that pace (an upper bound: early stopping)
 
     @staticmethod

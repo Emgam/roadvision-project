@@ -103,7 +103,11 @@ def test_training_uses_the_existing_command_and_options(notebook: dict) -> None:
 
 def test_evaluation_and_checkpoint_use_existing_commands(notebook: dict) -> None:
     parser = train_cli.build_parser()
-    for command in ("evaluate", "checkpoint", "show"):
+    evaluate = section(notebook, 13)
+    assert '"roadvision.training.cli", "evaluate", "--config", CONFIG, "--device", "0"]' in evaluate
+    assert '"--batch", eval_batch' in evaluate
+    assert {"--config", "--device", "--batch"} <= options(parser, "evaluate")
+    for command in ("checkpoint", "show"):
         found = [c for c in sh_calls(notebook) if c[:4] == ["<PY>", "-m", "roadvision.training.cli", command]]  # fmt: skip
         assert found, command
         for call in found:
@@ -377,3 +381,24 @@ def test_e2_gets_e1s_model_from_dvc_or_from_the_run_folder(notebook: dict, tmp_p
     run(code)  # committed on the PC: restored from the DVC remote
     assert calls[0] == ("dvc", "pull", pointer)
     assert calls[-1][3] == "show"
+
+
+def test_evaluation_retries_with_half_the_batch_and_stops_on_other_errors(notebook: dict, tmp_path: Path) -> None:  # fmt: skip
+    state = tmp_path / "state.json"
+    state.write_text('{"status": "finished"}')
+
+    def run(codes: list[int]) -> list[object]:
+        batches: list[object] = []
+
+        def call(*command: object, **kwargs: object) -> int:
+            batches.append(command[-1])
+            return codes[len(batches) - 1]
+
+        scope = {"json": json, "Path": Path, "call": call, "PY": "python", "CONFIG": "c.yaml",
+                 "RUN_DIR": tmp_path, "EXPERIMENT": "x", "state_file": state, "batch": 16}  # fmt: skip
+        exec(compile(section(notebook, 13), "eval_cell", "exec"), scope)
+        return batches
+
+    assert run([4, 4, 0]) == [16, 8, 4]
+    with pytest.raises(RuntimeError, match="evaluation failed"):
+        run([2])
