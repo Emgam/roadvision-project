@@ -142,3 +142,100 @@ def test_no_secret_is_asked_for_or_stored(notebook: dict) -> None:
         assert forbidden not in text, forbidden
     (url,) = re.findall(r'^REPO_URL = "([^"]+)"', "".join(code_cells(notebook)), re.M)
     assert url.startswith("https://github.com/") and "@" not in url
+
+
+# --------------------------------------------------------------------------- account changes
+def dataset_cell(notebook: dict) -> str:
+    (cell,) = [c for c in code_cells(notebook) if "roadvision.gpu" in c]
+    return cell
+
+
+def run_dataset_cell(notebook: dict, remote: Path, config: str) -> tuple[dict, list]:
+    import os
+
+    import yaml
+
+    calls: list = []
+    scope = {
+        "yaml": yaml, "os": os, "Path": Path, "CODE_DIR": ROOT, "CONFIG": config,
+        "REMOTE_DIR": remote, "PY": "python", "sh": lambda *c, **k: calls.append(c),
+    }  # fmt: skip
+    exec(compile(dataset_cell(notebook), "dataset_cell", "exec"), scope)
+    return scope, calls
+
+
+def lock_outs(*stages: str) -> list[str]:
+    import yaml
+
+    lock = yaml.safe_load((ROOT / "dvc.lock").read_text(encoding="utf-8"))["stages"]
+    return [out["md5"] for stage in stages for out in lock[stage]["outs"]]
+
+
+def store(remote: Path, md5: str) -> None:
+    path = remote / "files" / "md5" / md5[:2] / md5[2:]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"x")
+
+
+E1 = "configs/train/E1_yolo11n_640_rfs.yaml"
+E4 = "configs/train/E4_yolo11n_tiles1024_rfs.yaml"
+
+
+def test_a_folder_without_the_data_is_reported_before_dvc_pull(notebook: dict, tmp_path: Path) -> None:  # fmt: skip
+    remote = tmp_path / "roadvision-dvc"  # e.g. the new account's own, empty folder
+    remote.mkdir()
+    with pytest.raises(RuntimeError, match="not the DVC remote your PC pushed to") as error:
+        run_dataset_cell(notebook, remote, E1)
+    for md5 in lock_outs("package"):
+        assert md5 in str(error.value)
+    with pytest.raises(RuntimeError) as tiles_error:
+        run_dataset_cell(notebook, remote, E4)
+    assert all(md5 in str(tiles_error.value) for md5 in lock_outs("package", "package_tiles"))
+
+
+def test_the_real_remote_is_pulled_and_its_write_access_detected(notebook: dict, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
+    remote = tmp_path / "roadvision-dvc"
+    for md5 in lock_outs("package"):
+        store(remote, md5)
+    scope, calls = run_dataset_cell(notebook, remote, E1)
+    assert scope["CAN_PUSH"] is True
+    assert ("dvc", "remote", "add", "--local", "--force", "--default", "gdrive", remote) in calls
+    assert ("python", "-m", "roadvision.gpu", "pull") in calls
+    assert not list(remote.glob(".roadvision-write-test-*")), "the probe is removed"
+
+    real = Path.write_text
+
+    def read_only(self: Path, *args: object, **kwargs: object) -> int:
+        if self.name.startswith(".roadvision-write-test-"):
+            raise PermissionError("read-only (Viewer)")
+        return real(self, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(Path, "write_text", read_only)
+    scope, calls = run_dataset_cell(notebook, remote, E1)
+    assert scope["CAN_PUSH"] is False, "Viewer access: train, but do not push"
+    assert ("python", "-m", "roadvision.gpu", "pull") in calls
+
+
+def test_legacy_remote_layout_is_accepted(notebook: dict, tmp_path: Path) -> None:
+    remote = tmp_path / "roadvision-dvc"
+    for md5 in lock_outs("package"):
+        path = remote / md5[:2] / md5[2:]
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"x")
+    scope, _ = run_dataset_cell(notebook, remote, E1)
+    assert "CAN_PUSH" in scope
+
+
+def test_drive_can_be_remounted_with_another_account(notebook: dict) -> None:
+    source = "".join(code_cells(notebook))
+    assert re.search(r"^REMOUNT_DRIVE = False", source, re.M)
+    assert 'drive.mount("/content/drive", force_remount=REMOUNT_DRIVE)' in source
+    assert "drive.flush_and_unmount()" in source
+    assert "REMOTE_DIR.is_symlink()" in source, "a shortcut to a shared folder is followed"
+
+
+def test_the_model_is_pushed_only_with_write_access(notebook: dict) -> None:
+    (cell,) = [c for c in code_cells(notebook) if '"checkpoint"' in c]
+    assert cell.index("if CAN_PUSH:") < cell.index('sh("dvc", "push"')
+    text = "".join("".join(c["source"]) for c in notebook["cells"] if c["cell_type"] == "markdown")
+    assert "Using a different Google account" in text and "Editor" in text

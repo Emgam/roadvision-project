@@ -249,6 +249,21 @@ If the folder was shared with you, open **Shared with me** in drive.google.com, 
 `roadvision-dvc` and choose **Organize** > **Add shortcut** > **My Drive**. With Editor access
 you can also push models to it.
 
+**Using a different Google account in Colab than on your PC.** The dataset stays in the
+`roadvision-dvc` folder of the account that Google Drive for desktop uses on your PC.
+
+1. On that account, share the folder with the Colab account as **Editor** (Viewer is enough to
+   train, but not to push models).
+2. On the Colab account, open **Shared with me** and add the folder to **My Drive** as a shortcut.
+   If the Colab account already has its own `roadvision-dvc` folder, rename or delete it first.
+3. In the `drive.mount` pop-up, choose the Colab account. If the wrong Drive got mounted, set
+   `REMOUNT_DRIVE = True`.
+
+Before `dvc pull`, the notebook checks that the folder holds the files `dvc.lock` asks for. It
+names any file that is missing. Without write access, it trains but skips the model push. Run
+folders and the MLflow copy are per account (`My Drive/roadvision`): share that folder too, as
+a shortcut named `roadvision`, to continue runs started on the other account.
+
 **Before the first run, on your PC.** This is done when
 `dvc status -c package package_tiles` prints "in sync":
 
