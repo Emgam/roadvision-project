@@ -402,3 +402,10 @@ def test_evaluation_retries_with_half_the_batch_and_stops_on_other_errors(notebo
     assert run([4, 4, 0]) == [16, 8, 4]
     with pytest.raises(RuntimeError, match="evaluation failed"):
         run([2])
+
+
+def test_a_config_missing_from_github_says_to_push(notebook: dict) -> None:
+    cell = section(notebook, 4)
+    check = cell.index("if not (CODE_DIR / CONFIG).is_file():")
+    assert cell.index('"git", "checkout"') < check < cell.index("CFG = yaml.safe_load")
+    assert "git push" in cell[check:]
