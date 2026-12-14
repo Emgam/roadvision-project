@@ -71,6 +71,7 @@ _URI_COLUMNS = (
     ("experiments", "artifact_location"),
     ("runs", "artifact_uri"),
     ("logged_models", "artifact_location"),
+    ("model_versions", "storage_location"),  # Model Registry versions of logged models
 )
 MAX_PARAMS_PER_BATCH = 100
 MAX_METRICS_PER_BATCH = 1000
@@ -459,10 +460,17 @@ def _chunks(items: list, size: int) -> list[list]:
 class MlflowTracker:
     """A :class:`Tracker` backed by ``MlflowClient`` (no global MLflow state is touched)."""
 
-    def __init__(self, client: object, run_id: str, mirror: StoreMirror | None) -> None:
+    def __init__(
+        self,
+        client: object,
+        run_id: str,
+        mirror: StoreMirror | None,
+        tracking_uri: str | None = None,
+    ) -> None:
         self.client = client
         self.run_id = run_id
         self.mirror = mirror
+        self.tracking_uri = tracking_uri  # needed by the Model Registry (see models.registry)
 
     @classmethod
     def open(
@@ -479,6 +487,7 @@ class MlflowTracker:
         mirror = None
         remote = settings.remote_tracking_uri
         if remote:
+            tracking_uri = remote
             client = MlflowClient(tracking_uri=remote)
             artifact_location = None
         else:
@@ -498,7 +507,8 @@ class MlflowTracker:
                     raise MirrorBusyError(problem)
                 mirror.pull()
             store.ensure()
-            client = MlflowClient(tracking_uri=store.tracking_uri)
+            tracking_uri = store.tracking_uri
+            client = MlflowClient(tracking_uri=tracking_uri)
             artifact_location = store.artifacts_uri
 
         name = settings.mlflow_experiment_name
@@ -513,12 +523,12 @@ class MlflowTracker:
                 client.get_run(run_id)
                 client.update_run(run_id, status="RUNNING")
                 logger.info(f"MLflow: resuming run {run_id}")
-                return cls(client, run_id, mirror)
+                return cls(client, run_id, mirror, tracking_uri)
             except MlflowException:
                 logger.warning(f"MLflow run {run_id} not found in the store; starting a new run")
         run = client.create_run(experiment_id, run_name=run_name, tags=dict(tags))
         logger.info(f"MLflow: run {run.info.run_id} in experiment '{name}'")
-        return cls(client, run.info.run_id, mirror)
+        return cls(client, run.info.run_id, mirror, tracking_uri)
 
     def log_params(self, params: Mapping[str, str]) -> None:
         from mlflow.entities import Param

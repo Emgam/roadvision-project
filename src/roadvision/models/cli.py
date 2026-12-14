@@ -4,11 +4,15 @@
     roadvision-model benchmark --checkpoint models/checkpoints/<experiment> [--onnx FILE]
                                [--images 200] [--split val | --images-dir DIR] [--warmup 3]
                                [--threads N] [--out reports/benchmark]
+    roadvision-model register  --checkpoint models/checkpoints/<experiment> [--onnx FILE]
+                               [--name roadvision-detector] [--alias champion]
 
 ``export`` writes ``models/onnx/<experiment>/model.onnx`` and ``model_card.json``; version
 them with ``dvc add models/onnx/<experiment>``. ``benchmark`` times PyTorch against ONNX
 Runtime on the CPU and writes ``reports/benchmark/<experiment>.json`` and ``.md``.
 Accuracy of the ONNX model on a whole split: ``roadvision-train evaluate --onnx FILE``.
+``register`` adds the ONNX file to the MLflow Model Registry as a version of
+``roadvision-detector``, attached to its training run, and moves the alias to it.
 Exit codes: 0 done, 2 error.
 """
 
@@ -27,6 +31,7 @@ from roadvision.models.export import (
     read_checkpoint,
 )
 from roadvision.models.onnx_detector import OnnxDetector, OnnxModelError
+from roadvision.training.tracking import MirrorBusyError
 from roadvision.utils.config import load_data_config
 from roadvision.utils.log import get_logger, setup_logging
 from roadvision.utils.paths import resolve_path
@@ -105,6 +110,25 @@ def benchmark_command(settings: Settings, args: argparse.Namespace) -> int:
     return 0
 
 
+def register_command(settings: Settings, args: argparse.Namespace) -> int:
+    from roadvision.models.registry import register_onnx
+
+    checkpoint = _checkpoint(settings, args.checkpoint)
+    onnx_path = (
+        resolve_path(Path(args.onnx), settings.project_root)
+        if args.onnx
+        else settings.project_root / ONNX_DIR / checkpoint.name / MODEL_NAME
+    )
+    result = register_onnx(settings, checkpoint, onnx_path, name=args.name, alias=args.alias)
+    what = "registered as new" if result.created else "already registered as"
+    logger.info(
+        f"{onnx_path.name} {what} {result.name} version {result.version}, alias "
+        f"'{result.alias}' (run {result.run_id}, sha256 {result.sha256[:12]}). "
+        "See it under Models in the MLflow UI (roadvision-train ui)."
+    )
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="roadvision-model",
@@ -140,6 +164,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     bench.add_argument("--out", default="reports/benchmark", help="report folder")
     bench.set_defaults(handler=benchmark_command)
+
+    register = sub.add_parser("register", help="ONNX export -> MLflow Model Registry version")
+    register.add_argument("--checkpoint", required=True, help="models/checkpoints/<experiment>")
+    register.add_argument("--onnx", help="ONNX file (default: models/onnx/<experiment>/model.onnx)")
+    register.add_argument("--name", default="roadvision-detector", help="registered model name")
+    register.add_argument("--alias", default="champion", help="alias moved to this version")
+    register.set_defaults(handler=register_command)
     return parser
 
 
@@ -149,7 +180,7 @@ def main(argv: list[str] | None = None) -> int:
     setup_logging(settings.log_level, settings.log_format)  # without it, success is silent
     try:
         return int(args.handler(settings, args))
-    except (ExportError, OnnxModelError, FileNotFoundError, ValueError) as exc:
+    except (ExportError, OnnxModelError, FileNotFoundError, ValueError, MirrorBusyError) as exc:
         logger.error(str(exc))
         return 2
 
