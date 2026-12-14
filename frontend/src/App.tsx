@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ApiError, getHealth, getModel, predict, type ModelInfo, type Prediction } from "./api";
+import { CameraView } from "./components/CameraView";
 import { ACCEPTED, DropZone } from "./components/DropZone";
 import { Findings } from "./components/Findings";
 import { ImageView } from "./components/ImageView";
@@ -11,6 +12,8 @@ type Service =
   | { kind: "down"; message: string }
   | { kind: "no-model"; reason: string }
   | { kind: "ready"; model: ModelInfo };
+
+type Mode = "photo" | "camera";
 
 type Inspection =
   | { kind: "idle" }
@@ -26,6 +29,9 @@ export function App() {
   const [inspection, setInspection] = useState<Inspection>({ kind: "idle" });
   const [conf, setConf] = useState(0.25);
   const [selected, setSelected] = useState<number | null>(null);
+  const [mode, setMode] = useState<Mode>("photo");
+  const [live, setLive] = useState<Prediction | null>(null);
+  const onFrame = useCallback((result: Prediction | null) => setLive(result), []);
 
   const check = useCallback(async () => {
     setService({ kind: "checking" });
@@ -86,10 +92,8 @@ export function App() {
     }
   };
 
-  const shown = useMemo(
-    () => (inspection.kind === "done" ? visibleDetections(inspection.result.detections, conf) : []),
-    [inspection, conf],
-  );
+  const current = mode === "camera" ? live : inspection.kind === "done" ? inspection.result : null;
+  const shown = useMemo(() => (current ? visibleDetections(current.detections, conf) : []), [current, conf]);
 
   return (
     <div className="app">
@@ -105,21 +109,48 @@ export function App() {
       </header>
 
       <main className="workspace">
-        <section className="stage" aria-label="Photo">
-          <Stage
-            service={service}
-            inspection={inspection}
-            shown={shown}
-            selected={selected}
-            onSelect={setSelected}
-            onFile={(file) => service.kind === "ready" && void inspect(file, service.model)}
-            onReset={() => setInspection({ kind: "idle" })}
-            onRetry={() => void check()}
-          />
+        <section className="stage" aria-label={mode === "camera" ? "Camera" : "Photo"}>
+          {service.kind === "ready" && (
+            <div className="modes" role="group" aria-label="Input">
+              {(["photo", "camera"] as const).map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={mode === value}
+                  onClick={() => {
+                    setSelected(null);
+                    setMode(value);
+                  }}
+                >
+                  {value === "photo" ? "Photo" : "Camera"}
+                </button>
+              ))}
+            </div>
+          )}
+          {service.kind === "ready" && mode === "camera" ? (
+            <CameraView
+              imgsz={service.model.imgsz}
+              detections={shown}
+              selected={selected}
+              onSelect={setSelected}
+              onFrame={onFrame}
+            />
+          ) : (
+            <Stage
+              service={service}
+              inspection={inspection}
+              shown={shown}
+              selected={selected}
+              onSelect={setSelected}
+              onFile={(file) => service.kind === "ready" && void inspect(file, service.model)}
+              onReset={() => setInspection({ kind: "idle" })}
+              onRetry={() => void check()}
+            />
+          )}
         </section>
 
         <aside className="rail">
-          {inspection.kind === "done" && service.kind === "ready" ? (
+          {current && service.kind === "ready" ? (
             <Findings
               classes={service.model.classes}
               detections={shown}
@@ -136,7 +167,7 @@ export function App() {
               <h2>Findings</h2>
               <p className="quiet">
                 Cracks and potholes the model finds are listed here, with how sure it is of
-                each.
+                each{mode === "camera" ? ", updated with every camera frame" : ""}.
               </p>
             </section>
           )}

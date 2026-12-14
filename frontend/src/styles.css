@@ -505,3 +505,57 @@ h2 {
     padding: 3rem 1.75rem;
   }
 }
+
+/* Photo / camera switch and the live view */
+
+.modes {
+  align-self: flex-start;
+  display: inline-flex;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 2px #5a5f66;
+  overflow: hidden;
+}
+
+.modes button {
+  border: 0;
+  background: transparent;
+  color: #d9dcd6;
+  padding: 0.45rem 1.1rem 0.35rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.modes button[aria-pressed="true"] {
+  background: var(--marking);
+  color: var(--marking-ink);
+}
+
+.camera {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1rem;
+}
+
+.live-wrap {
+  width: 100%;
+}
+
+.photo video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+}
+
+.live-dot::before {
+  content: "";
+  display: inline-block;
+  width: 0.6rem;
+  height: 0.6rem;
+  margin-right: 0.4rem;
+  border-radius: 50%;
+  background: #e5484d;
+}
