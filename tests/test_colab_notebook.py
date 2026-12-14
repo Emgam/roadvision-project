@@ -409,3 +409,20 @@ def test_a_config_missing_from_github_says_to_push(notebook: dict) -> None:
     check = cell.index("if not (CODE_DIR / CONFIG).is_file():")
     assert cell.index('"git", "checkout"') < check < cell.index("CFG = yaml.safe_load")
     assert "git push" in cell[check:]
+
+
+def test_the_comparison_reads_each_runs_whole_image_metrics(notebook: dict, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:  # fmt: skip
+    runs = tmp_path / "runs"
+    for name, value in (("colab_E1_yolo11n_dev50_640", 0.1996), ("colab_E3_yolo11n_dev50_tiles1024", 0.21)):  # fmt: skip
+        (runs / name / "coco_val").mkdir(parents=True)
+        metrics = {
+            "mAP50": 0.45,
+            "mAP50-95": value,
+            "countries": {"Norway": {"mAP50-95": value / 2}},
+        }
+        (runs / name / "coco_val" / "metrics.json").write_text(json.dumps(metrics))
+    scope = {"json": json, "OUT_DIR": tmp_path, "EXPERIMENT": "colab_E3_yolo11n_dev50_tiles1024"}
+    exec(compile(section(notebook, 17), "compare_cell", "exec"), scope)
+    out = capsys.readouterr().out
+    assert "colab_E2_yolo11n_dev50_640_continue: no whole-image evaluation" in out
+    assert "0.1996" in out and "0.2100" in out and "Norway" in out and "0.1050" in out
