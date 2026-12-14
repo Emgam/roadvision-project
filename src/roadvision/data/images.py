@@ -55,7 +55,13 @@ def _open_decoded(data: bytes, *, tolerate_truncation: bool) -> Image.Image:
     previous = ImageFile.LOAD_TRUNCATED_IMAGES
     ImageFile.LOAD_TRUNCATED_IMAGES = tolerate_truncation
     try:
-        image = Image.open(io.BytesIO(data))
+        try:
+            image = Image.open(io.BytesIO(data))
+        except ImportError as exc:
+            # Once Ultralytics is imported, PIL.Image.open is its wrapper: on a file Pillow
+            # cannot identify it imports (and, online, installs) pi-heif and tries again.
+            # Offline that import fails, but the file is still one Pillow cannot read.
+            raise UnidentifiedImageError(f"cannot identify image file ({exc})") from exc
         image.load()  # full decode: corrupt data raises here
         return image
     finally:

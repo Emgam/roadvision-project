@@ -86,3 +86,19 @@ def test_identical_bytes_share_md5(tmp_path: Path) -> None:
     first = inspect_image(write(tmp_path, "a.jpg", data))
     second = inspect_image(write(tmp_path, "b.jpg", data))
     assert first.md5 == second.md5
+
+
+def test_garbage_is_still_unreadable_when_ultralytics_wraps_pil(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Importing Ultralytics swaps PIL.Image.open for a wrapper that imports pi-heif on
+    unknown files; offline and without pi-heif that import fails."""
+
+    def ultralytics_like_open(*args: object, **kwargs: object) -> Image.Image:
+        raise ModuleNotFoundError("No module named 'pi_heif'")
+
+    monkeypatch.setattr(Image, "open", ultralytics_like_open)
+    path = tmp_path / "garbage.jpg"
+    path.write_bytes(b"not an image at all")
+    with pytest.raises(ImageReadError, match="not a recognised image format"):
+        inspect_image(path)

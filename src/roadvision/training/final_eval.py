@@ -86,7 +86,10 @@ def evaluate_experiment(
     save_predictions: bool = False,
     merge_ios: float = 0.5,
     size_reference: int = 640,
+    variant: str | None = None,
 ) -> EvaluationOutcome:
+    """Score `best.pt` (or, with `variant`, another form of it such as its ONNX export:
+    results then go to ``coco_<split>_<variant>`` and ``coco_<variant>/<split>/...``)."""
     root = settings.project_root
     config_path = resolve_path(config_path, root)
     config = load_train_config(config_path, root)
@@ -173,6 +176,7 @@ def evaluate_experiment(
             "split": split,
             "split_id": split_id,
             "weights": "best.pt",
+            "variant": variant,
             "best_epoch": state.get("best_epoch") or None,
             "images": len(chosen),
             "whole_images": n_whole,
@@ -186,7 +190,8 @@ def evaluate_experiment(
             "dataset": {"manifest_md5": dataset.manifest_md5, "dvc_md5": dataset.dvc_md5},
         }
     )
-    out = run_dir / f"coco_{split}"
+    label = f"coco_{split}_{variant}" if variant else f"coco_{split}"
+    out = run_dir / label
     out.mkdir(parents=True, exist_ok=True)
     metrics_file = out / "metrics.json"
     write_text_lf(metrics_file, json.dumps(report, indent=2) + "\n")
@@ -206,10 +211,10 @@ def evaluate_experiment(
     if tracker.run_id != state.get("mlflow_run_id"):
         tracker.set_tags({"evaluates_run": str(state.get("mlflow_run_id"))})
     tracker.log_metrics(tracking_metrics(report))
-    tracker.log_artifact(metrics_file, f"evaluation/coco_{split}")
+    tracker.log_artifact(metrics_file, f"evaluation/{label}")
     tracker.finish("FINISHED")
     logger.info(
-        f"{config.experiment.name} on whole {split} images: mAP50 {report['mAP50']:.4f}, "
+        f"{config.experiment.name}{f' ({variant})' if variant else ''} on whole {split} images: mAP50 {report['mAP50']:.4f}, "
         f"mAP50-95 {report['mAP50-95']:.4f} ({n_tiled} images by sliced inference). "
         f"{metrics_file}"
     )
@@ -217,7 +222,7 @@ def evaluate_experiment(
 
 
 def tracking_metrics(report: dict[str, Any]) -> dict[str, float]:
-    base = f"coco/{report['split']}"
+    base = f"coco_{report['variant']}/{report['split']}" if report.get("variant") else f"coco/{report['split']}"  # fmt: skip
     metrics: dict[str, float] = {}
 
     def put(key: str, value: Any) -> None:

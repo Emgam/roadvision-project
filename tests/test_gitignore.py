@@ -46,6 +46,10 @@ MUST_BE_IGNORED = [
     "dist/roadvision_gpu_training_ready.zip",
     "models/checkpoints/E1_yolo11n_640_rfs/best.pt",
     "models/checkpoints/E1_yolo11n_640_rfs/model.json",
+    "models/onnx/colab_E2_yolo11n_dev50_640_continue/model.onnx",
+    "models/onnx/colab_E2_yolo11n_dev50_640_continue/model_card.json",
+    "frontend/node_modules/react/index.js",
+    "frontend/dist/index.html",
     "models/checkpoints/.gitignore",
 ]
 
@@ -77,6 +81,7 @@ MUST_BE_TRACKED = [
     "docs/CLASSMATE_GPU_TRAINING_GUIDE.md",
     "configs/train/E1_yolo11n_640_rfs.yaml",
     "models/checkpoints/E1_yolo11n_640_rfs.dvc",
+    "models/onnx/colab_E2_yolo11n_dev50_640_continue.dvc",
     "notebooks/train_colab.ipynb",
 ]
 

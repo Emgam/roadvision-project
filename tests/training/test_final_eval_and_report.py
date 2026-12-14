@@ -215,3 +215,22 @@ def test_report_cli(project_with_configs: Harness, monkeypatch: pytest.MonkeyPat
     finally:
         get_settings.cache_clear()
     assert "RoadVision experiment comparison" in capsys.readouterr().out
+
+
+def test_an_onnx_export_is_scored_beside_best_pt_not_over_it(harness: Harness) -> None:
+    harness.run()
+    factory = oracle(harness.project.dataset_root)
+    evaluate_experiment(harness.config, harness.settings(), predictor_factory=factory, tracker_factory=harness.store.open)  # fmt: skip
+    onnx = evaluate_experiment(harness.config, harness.settings(), predictor_factory=factory, tracker_factory=harness.store.open, variant="onnx")  # fmt: skip
+    run_dir = onnx.metrics_file.parents[1]
+    assert onnx.metrics_file.parent.name == "coco_val_onnx"
+    assert (run_dir / "coco_val" / "metrics.json").is_file(), "the PyTorch scores stay"
+    assert onnx.report["variant"] == "onnx"
+    (run,) = harness.store.runs.values()
+    assert run.last("coco_onnx/val/mAP50-95") == pytest.approx(1.0)
+    assert run.last("coco/val/mAP50-95") == pytest.approx(1.0)
+    assert "evaluation/coco_val_onnx/metrics.json" in run.artifacts
+    from roadvision.training.cli import build_parser
+
+    args = build_parser().parse_args(["evaluate", "--config", "c.yaml", "--onnx", "models/onnx/x/model.onnx"])  # fmt: skip
+    assert args.onnx == "models/onnx/x/model.onnx"

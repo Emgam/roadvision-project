@@ -7,6 +7,7 @@
     roadvision-train evaluate  --config FILE [--split val|test] [--device 0] [--batch N]
                                [--save-predictions]
     roadvision-train report    [--split val|test] [--out DIR]
+    roadvision-train evaluate  --config FILE [--split val|test] [--onnx FILE]
     roadvision-train show      --config FILE   # what `run` would do next (no torch needed)
     roadvision-train checkpoint --config FILE   # best.pt + model.json for `dvc add`
     roadvision-train export    [--experiments NAME ...] [--out FILE]
@@ -30,8 +31,9 @@ import sys
 import tempfile
 import time
 import zipfile
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
+from typing import Any
 
 from pydantic import ValidationError
 
@@ -166,15 +168,32 @@ def compare_command(settings: Settings, args: argparse.Namespace) -> int:
     return 0
 
 
+def onnx_predictor_factory(path: Path) -> Callable[[Path, TrainConfig], Any]:
+    """Score the experiment's ONNX export instead of best.pt (same images, same scorer)."""
+    from roadvision.models.onnx_detector import OnnxDetector, onnx_predictor
+
+    def factory(weights: Path, config: TrainConfig) -> Any:
+        detector = OnnxDetector.load(path)
+        if detector.imgsz != config.train.imgsz:
+            raise EvaluationError(f"{path} takes {detector.imgsz} px, {config.experiment.name} was trained at {config.train.imgsz}")  # fmt: skip
+        return onnx_predictor(detector)
+
+    return factory
+
+
 def evaluate_command(settings: Settings, args: argparse.Namespace) -> int:
     """Whole-image COCO-style metrics of a trained experiment (sliced inference if tiled)."""
+    factory, variant = default_predictor_factory(args.device, args.batch), None
+    if args.onnx:
+        factory, variant = onnx_predictor_factory(Path(args.onnx)), "onnx"
     try:
         outcome = evaluate_experiment(
             Path(args.config),
             settings,
             split=args.split,
-            predictor_factory=default_predictor_factory(args.device, args.batch),
+            predictor_factory=factory,
             save_predictions=args.save_predictions,
+            variant=variant,
         )
     except RuntimeError as exc:
         if not is_cuda_out_of_memory(exc):
@@ -408,6 +427,9 @@ def build_parser() -> argparse.ArgumentParser:
                           help="val (default) to compare; test only for the final model")  # fmt: skip
     evaluate.add_argument("--device", help="'0' (first GPU), 'cpu', ...")
     evaluate.add_argument("--batch", type=_positive_int, help="inference batch")
+    evaluate.add_argument(
+        "--onnx", help="score this ONNX export instead of best.pt (to coco_<split>_onnx)"
+    )
     evaluate.add_argument("--save-predictions", action="store_true",
                           help="also write coco_<split>/predictions.csv.gz")  # fmt: skip
     evaluate.set_defaults(handler=evaluate_command)

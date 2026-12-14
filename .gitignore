@@ -21,6 +21,10 @@
 !/models/checkpoints/
 /models/checkpoints/*
 !/models/checkpoints/*.dvc
+# ONNX exports (roadvision-model export): versioned with DVC, one pointer per model.
+!/models/onnx/
+/models/onnx/*
+!/models/onnx/*.dvc
 
 # Weight / export formats anywhere in the tree (e.g. yolo11n.pt auto-downloaded to the cwd)
 *.pt
