@@ -1,0 +1,507 @@
+/* RoadVision dashboard. Concrete for the reading surfaces, asphalt behind the photo,
+   road-marking yellow only for what you act on. Overpass descends from the US highway
+   sign alphabet. */
+
+:root {
+  --asphalt: #2e3135;
+  --asphalt-raised: #3a3e43;
+  --concrete: #ecede9;
+  --ink: #1e2125;
+  --muted: #5b6066;
+  --rule: #cdd0ca;
+  --marking: #f2c200;
+  --marking-ink: #2b2400;
+  --ok: #2f9e44;
+  --problem: #c2410c;
+  --error: #a4261d;
+
+  font-family: "Overpass", system-ui, sans-serif;
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--ink);
+  background: var(--concrete);
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+h1,
+h2,
+p,
+dl,
+dd,
+ol,
+ul,
+figure {
+  margin: 0;
+}
+
+button,
+input {
+  font: inherit;
+}
+
+:focus-visible {
+  outline: 3px solid var(--marking);
+  outline-offset: 2px;
+}
+
+/* On a desktop the page never scrolls: the photo stays in view and the rail scrolls. */
+.app {
+  height: 100vh;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+/* Masthead */
+
+.masthead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.5rem;
+  padding: 0.9rem 1.5rem;
+  border-bottom: 1px solid var(--rule);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+}
+
+.lane {
+  width: 6px;
+  height: 2.6rem;
+  border-radius: 1px;
+  background: repeating-linear-gradient(to bottom, var(--marking) 0 11px, transparent 11px 16px);
+}
+
+h1 {
+  font-size: 1.6rem;
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+}
+
+.brand p {
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 600;
+  font-size: 0.95rem;
+}
+
+.status .dot {
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.status.ready .dot {
+  background: var(--ok);
+}
+
+.status.no-model .dot {
+  background: var(--marking);
+  box-shadow: 0 0 0 2px var(--marking-ink) inset;
+}
+
+.status.down .dot {
+  background: var(--problem);
+}
+
+/* Workspace */
+
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 22.5rem;
+  min-height: 0;
+}
+
+.stage,
+.rail {
+  overflow-y: auto;
+}
+
+.stage {
+  background: var(--asphalt);
+  color: #f3f4f1;
+  padding: 2rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+}
+
+.rail {
+  padding: 1.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 2rem;
+  border-left: 1px solid var(--rule);
+}
+
+h2 {
+  font-size: 1.15rem;
+  font-weight: 800;
+  margin-bottom: 0.75rem;
+}
+
+.quiet {
+  color: var(--muted);
+}
+
+.small {
+  font-size: 0.85rem;
+  margin-top: 0.75rem;
+}
+
+.wrap {
+  overflow-wrap: anywhere;
+}
+
+/* Buttons */
+
+.primary,
+.secondary {
+  border: 0;
+  border-radius: 4px;
+  padding: 0.65rem 1.2rem 0.55rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.primary {
+  background: var(--marking);
+  color: var(--marking-ink);
+}
+
+.primary:hover {
+  background: #ffd21f;
+}
+
+.primary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.secondary {
+  background: transparent;
+  color: inherit;
+  box-shadow: inset 0 0 0 2px currentColor;
+}
+
+/* Drop zone: the photo goes between two lane markings */
+
+.dropzone {
+  position: relative;
+  width: min(100%, 40rem);
+  padding: 4rem 3rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.1rem;
+  text-align: center;
+  background: var(--asphalt-raised);
+  border-radius: 2px;
+}
+
+.dropzone::before,
+.dropzone::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 8px;
+  background: repeating-linear-gradient(to bottom, var(--marking) 0 40px, transparent 40px 70px);
+}
+
+.dropzone::before {
+  left: 0;
+}
+
+.dropzone::after {
+  right: 0;
+}
+
+.dropzone.over {
+  background: #474c52;
+}
+
+.drop-title {
+  font-size: 1.75rem;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.drop-hint {
+  color: #c4c8c2;
+  font-size: 0.9rem;
+  max-width: 28rem;
+}
+
+.stage-note {
+  max-width: 36rem;
+  text-align: center;
+  color: #d9dcd6;
+}
+
+.stage-note.problem {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1rem;
+}
+
+.stage-note.problem p {
+  overflow-wrap: anywhere;
+}
+
+.error {
+  max-width: 40rem;
+  background: #fbe9e7;
+  color: var(--error);
+  padding: 0.7rem 1rem;
+  border-radius: 4px;
+  font-weight: 600;
+}
+
+/* Photo with boxes */
+
+.photo {
+  position: relative;
+  margin-inline: auto;
+}
+
+.photo img,
+.preview {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  user-select: none;
+}
+
+.overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.box {
+  cursor: pointer;
+}
+
+.box.dimmed {
+  opacity: 0.3;
+}
+
+.tag {
+  fill: #14171a;
+  font-family: "Overpass", system-ui, sans-serif;
+  font-weight: 800;
+}
+
+.working {
+  position: relative;
+  width: 100%;
+  display: grid;
+  place-items: center;
+}
+
+.working .preview {
+  max-height: 74vh;
+  width: auto;
+  max-width: 100%;
+  opacity: 0.45;
+}
+
+.working-note {
+  position: absolute;
+  font-size: 1.4rem;
+  font-weight: 800;
+  color: #fff;
+}
+
+.caption {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.5rem;
+  color: #c4c8c2;
+  font-size: 0.9rem;
+}
+
+.caption .secondary {
+  margin-left: auto;
+  color: #f3f4f1;
+}
+
+/* Findings */
+
+.tally {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 0.35rem;
+}
+
+.tally li {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.tally li.none {
+  color: var(--muted);
+}
+
+.tally-count {
+  font-size: 1.35rem;
+  font-weight: 800;
+  min-width: 2ch;
+  text-align: right;
+}
+
+.swatch {
+  width: 0.85rem;
+  height: 0.85rem;
+  border-radius: 2px;
+  display: inline-block;
+}
+
+.threshold {
+  display: grid;
+  gap: 0.4rem;
+  margin: 1.25rem 0 1rem;
+  font-size: 0.95rem;
+}
+
+.threshold input {
+  width: 100%;
+  accent-color: #c89f00;
+}
+
+.detections {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+  max-height: 22rem;
+  overflow-y: auto;
+}
+
+.detections button {
+  width: 100%;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  grid-template-areas: "swatch name conf" ". size size";
+  align-items: center;
+  column-gap: 0.6rem;
+  text-align: left;
+  padding: 0.45rem 0.6rem;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.detections button:hover,
+.detections button.active {
+  background: #fff;
+}
+
+.detections .swatch {
+  grid-area: swatch;
+}
+
+.det-name {
+  grid-area: name;
+  font-weight: 600;
+}
+
+.det-conf {
+  grid-area: conf;
+  font-weight: 800;
+}
+
+.det-size {
+  grid-area: size;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+/* Model */
+
+.model dl {
+  display: grid;
+  gap: 0.3rem;
+}
+
+.model dl > div {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 1rem;
+  padding-bottom: 0.3rem;
+  border-bottom: 1px solid var(--rule);
+}
+
+.model dt {
+  color: var(--muted);
+}
+
+.model dd {
+  text-align: right;
+  font-weight: 600;
+  min-width: 0;
+}
+
+@media (max-width: 900px) {
+  .app {
+    height: auto;
+    min-height: 100vh;
+  }
+
+  .workspace {
+    grid-template-columns: 1fr;
+  }
+
+  .stage,
+  .rail {
+    overflow-y: visible;
+  }
+
+  .rail {
+    border-left: 0;
+    border-top: 1px solid var(--rule);
+  }
+
+  .stage {
+    min-height: 24rem;
+    padding: 1.25rem;
+  }
+
+  .dropzone {
+    padding: 3rem 1.75rem;
+  }
+}
