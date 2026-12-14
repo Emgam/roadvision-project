@@ -10,8 +10,16 @@ models/
 └── onnx/           # exported inference models served by the backend (DVC-tracked, Phase 7)
 ```
 
-Every exported model will ship with a metadata file (model version, class map, input
-size, training run id) so the API can report exactly what it serves.
+Every ONNX export ships with `model_card.json` (SHA-256 of `model.onnx`, classes, input
+size, opset, and the checkpoint, MLflow run and git commit it came from), so the API can
+report exactly what it serves and refuses a file that does not match its card:
+
+```bash
+roadvision-model export --checkpoint models/checkpoints/colab_E2_yolo11n_dev50_640_continue
+dvc add models/onnx/colab_E2_yolo11n_dev50_640_continue
+dvc push models/onnx/colab_E2_yolo11n_dev50_640_continue.dvc
+git add models/onnx/colab_E2_yolo11n_dev50_640_continue.dvc
+```
 
 During training, each run keeps its own weights in `runs/<experiment>/weights/`
 (`last.pt` for resuming, `best.pt` for evaluation). Both are also stored as artifacts of

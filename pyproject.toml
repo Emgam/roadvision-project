@@ -46,7 +46,8 @@ train = [
     "dvc>=3.50,<4",
     "psutil>=5.9",
 ]
-# The inference service (backend/): ONNX Runtime and FastAPI, no PyTorch.
+# The inference service (roadvision-serve, docker/api.Dockerfile): ONNX Runtime and FastAPI,
+# no PyTorch.
 serve = [
     "onnxruntime>=1.19",
     "fastapi>=0.115,<1",

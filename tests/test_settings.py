@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import re
 import stat
 from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
 
+from roadvision.serve.settings import ServeSettings
 from roadvision.utils.paths import (
     PROJECT_ROOT_ENV,
     ProjectRootNotFoundError,
@@ -102,9 +104,17 @@ def test_env_example_is_valid_and_in_sync(project_root: Path) -> None:
         field.validation_alias or f"ROADVISION_{name.upper()}"
         for name, field in Settings.model_fields.items()
     }
+    serve = {f"ROADVISION_SERVE_{name.upper()}" for name in ServeSettings.model_fields}
+    compose_text = (project_root / "docker-compose.yml").read_text(encoding="utf-8")
+    compose = set(re.findall(r"\$\{(\w+)", compose_text))
 
-    assert documented <= known, f"unknown variables in .env.example: {documented - known}"
+    unknown = documented - known - serve - compose
+    assert not unknown, f"unknown variables in .env.example: {unknown}"
+    assert (
+        compose <= documented
+    ), f"compose variables missing from .env.example: {compose - documented}"
     Settings(project_root=project_root, _env_file=example)  # parses without error
+    ServeSettings(_env_file=example)  # type: ignore[call-arg]
 
 
 def test_get_settings_is_cached() -> None:

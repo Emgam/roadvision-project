@@ -1,0 +1,10 @@
+# Allow-list: the images need only the package source (and constraints for MLflow).
+# Everything else, above all data/, models/, runs/ and mlflow/, stays out of the build context.
+*
+!pyproject.toml
+!README.md
+!src/
+!constraints/
+!docker/mlflow-entrypoint.sh
+**/__pycache__
+**/*.pyc

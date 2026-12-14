@@ -16,26 +16,35 @@ DATA → TRAINING → EXPERIMENT TRACKING → EVALUATION → ONNX EXPORT → FAS
 | Data | RDD2022 (Pascal VOC → YOLO), DVC |
 | Training | PyTorch, Ultralytics YOLO11 (n / s / m), Albumentations, MLflow |
 | Serving | ONNX, ONNX Runtime, FastAPI, Pydantic v2 |
-| Frontend | React, TypeScript, Vite, Tailwind CSS |
+| Frontend | React 19, TypeScript, Vite, plain CSS, Vitest |
 | Ops | Docker Compose, GitHub Actions, Ruff, Black, pytest |
 
 ## Project status
 
-No model has been trained yet. Results will appear here only after they have been
-measured, and each will link to its MLflow run.
+Measured so far, on the validation split (3,840 images). The test split is kept for the
+final evaluation and has not been scored yet.
+
+| Run | What it is | val mAP50 | val mAP50-95 | Whole-image mAP50 | MLflow run |
+|---|---|---|---|---|---|
+| `colab_E1_yolo11n_dev50_640` | YOLO11n, 640 px, dev50 subset (Colab T4) | 0.4715 | 0.2113 | 0.4574 | `e6aae9f163524c679be09e01d3947434` |
+| `colab_E2_yolo11n_dev50_640_continue` | continuation run, 20 epochs, best epoch 16 (Colab T4) | 0.4768 | 0.2144 | 0.4588 | `e8d5a9534a8e404994f0ae4da0704b27` |
+
+"val" is Ultralytics' validation. "Whole-image" is `roadvision-train evaluate` (the
+project's COCO-style evaluator on whole validation images). E2's weights are versioned with
+DVC (`models/checkpoints/colab_E2_yolo11n_dev50_640_continue.dvc`).
 
 - [x] **Phase 1**: repository, Python environment, configuration
 - [x] **Phase 2**: RDD2022 download, validation and statistics ([report](reports/data/README.md))
-- [ ] **Phase 3**: VOC → YOLO conversion, leakage-safe split, annotated samples *(run on the real data; re-run pending for the near-duplicate fix)*
-- [ ] **Phase 4**: YOLO11n baseline + MLflow *(training pipeline delivered and tested; no model trained yet)*
-- [ ] Phase 5: YOLO11s and controlled experiments (resolution, augmentation)
-- [ ] Phase 6: evaluation, error analysis, per-country generalisation
-- [ ] Phase 7: ONNX export and PyTorch vs ONNX Runtime benchmark
-- [ ] Phase 8: FastAPI inference service + tests
-- [ ] Phase 9: React inspection dashboard
-- [ ] Phase 10: Docker Compose (frontend, backend, mlflow)
-- [ ] Phase 11: GitHub Actions CI/CD
-- [ ] Phase 12: documentation and technical report
+- [x] **Phase 3**: VOC → YOLO conversion, leakage-safe split (30,703 / 3,840 / 3,840 images), dev50 subset, tiles
+- [x] **Phase 4**: YOLO11n training with MLflow tracking and DVC-versioned checkpoints (E1, E2 above)
+- [ ] Phase 5: YOLO11s and controlled experiments *(E3 notebooks ready; not run, the GPU quota ran out)*
+- [ ] Phase 6: evaluation *(validation and per-country done; test split pending)*
+- [ ] **Phase 7**: ONNX export and PyTorch vs ONNX Runtime benchmark *(code delivered and tested; E2 export and benchmark still to run)*
+- [x] **Phase 8**: FastAPI inference service + tests
+- [x] **Phase 9**: React inspection dashboard + tests
+- [ ] **Phase 10**: Docker Compose *(files delivered, compose file validated; images not built yet)*
+- [ ] **Phase 11**: GitHub Actions CI *(workflow written and linted; first run on GitHub pending)*
+- [ ] Phase 12: technical report *(draft written; test-split numbers pending)*
 
 ## Setup
 
@@ -402,6 +411,127 @@ Afterwards, copy `runs\<experiment>` and `mlflow` from the output back to
 `roadvision-train checkpoint`, `dvc add` and `dvc push`. The notebook's last cell prints the
 exact commands.
 
+## Serving the model
+
+The trained model leaves PyTorch here: it is exported to ONNX, checked against the
+PyTorch weights, served by a small FastAPI service and shown in a React dashboard. Only
+the service and the dashboard go into Docker; neither needs PyTorch.
+
+### Export to ONNX (Phase 7)
+
+On a machine with the training stack (`.[train]` or `.[ml]`):
+
+```bash
+dvc pull models/checkpoints/colab_E2_yolo11n_dev50_640_continue.dvc
+roadvision-model export --checkpoint models/checkpoints/colab_E2_yolo11n_dev50_640_continue
+```
+
+This writes `models/onnx/colab_E2_yolo11n_dev50_640_continue/`:
+
+- `model.onnx`: input `images` 1×3×640×640, output (1, 8, 8400), no NMS inside;
+- `model_card.json`: the file's SHA-256 and size, classes, input size, opset, the
+  checkpoint it came from (weights SHA-256, MLflow run, git commit, best epoch) and the
+  validation scores recorded with it.
+
+The checkpoint folder is never written to. Version the export like a checkpoint:
+
+```bash
+dvc add models/onnx/colab_E2_yolo11n_dev50_640_continue
+dvc push models/onnx/colab_E2_yolo11n_dev50_640_continue.dvc
+git add models/onnx/colab_E2_yolo11n_dev50_640_continue.dvc
+```
+
+### Benchmark and check it (Phase 7)
+
+```bash
+roadvision-model benchmark --checkpoint models/checkpoints/colab_E2_yolo11n_dev50_640_continue --images 200 --split val
+roadvision-train evaluate --config configs/train/colab_E2_yolo11n_dev50_640_continue.yaml --onnx models/onnx/colab_E2_yolo11n_dev50_640_continue/model.onnx
+```
+
+`benchmark` times PyTorch (`best.pt`) and ONNX Runtime on the CPU on the same images
+(median, p90, images/s, file size) and reports how many PyTorch boxes ONNX Runtime
+reproduces (same class, IoU ≥ 0.9). It writes `reports/benchmark/<experiment>.json`
+and `.md`. Speed depends on the machine, so the report records it.
+
+`evaluate --onnx` scores the export with the same evaluator as `best.pt` and writes
+`runs/<experiment>/coco_val_onnx/` next to `coco_val/` (MLflow: `coco_onnx/val/...`
+next to `coco/val/...`), so the two can be compared directly.
+
+### Inference API (Phase 8)
+
+```bash
+pip install -e ".[serve]"
+export ROADVISION_SERVE_MODEL=models/onnx/colab_E2_yolo11n_dev50_640_continue/model.onnx
+roadvision-serve            # http://127.0.0.1:8000, interactive docs at /docs
+```
+
+In PowerShell, set the variable with `$env:ROADVISION_SERVE_MODEL = "models/onnx/..."`.
+Every setting is a `ROADVISION_SERVE_*` environment variable (`.env.example` lists them).
+`roadvision-serve --check` loads the model, prints what would be served and exits.
+
+| Endpoint | Answer |
+|---|---|
+| `GET /health` | always 200 while the process runs; says whether a model is loaded and, if not, why |
+| `GET /ready` | 200 with a model, 503 with the reason without one |
+| `GET /model` | experiment, classes, input size, SHA-256, default thresholds, limits and the model card |
+| `POST /predict` | multipart `file` (JPEG, PNG, BMP, WebP), optional `conf`, `iou`, `max_det` → boxes in image pixels, counts per class, timing |
+
+```bash
+curl -F "file=@road.jpg" "http://127.0.0.1:8000/predict?conf=0.25"
+```
+
+The service starts without a model and says so instead of pretending. It refuses a
+`model.onnx` whose SHA-256 or classes differ from its `model_card.json`. Uploads are
+limited in size (10 MB) and in decoded pixels (40 MP). Boxes are in the pixels of the
+photo after its EXIF rotation, as browsers display it.
+
+### Dashboard (Phase 9)
+
+```bash
+cd frontend
+npm ci
+npm run dev        # http://localhost:5173; /api/* is forwarded to http://127.0.0.1:8000
+npm test           # Vitest + Testing Library
+npm run build      # type check, then the production build in frontend/dist/
+```
+
+Set `ROADVISION_API_URL` before `npm run dev` if the API runs elsewhere. Drop or choose a
+photo to see the damage outlined on it, a count per class, and the list of detections.
+The confidence slider filters in the browser: the dashboard asks once at 5% and hides
+what is under the slider. That gives the same boxes as asking again, because a box
+under the threshold can never suppress one above it. The model panel shows only what
+the model card recorded.
+
+### Docker Compose (Phase 10)
+
+```bash
+docker compose up --build                       # dashboard http://localhost:8080, API http://localhost:8000/docs
+docker compose --profile mlflow up --build      # also the MLflow UI on http://localhost:5000
+```
+
+| Service | Image | Notes |
+|---|---|---|
+| `api` | `docker/api.Dockerfile` (Python 3.11 slim, `.[serve]`, non-root) | serves `models/onnx/${ROADVISION_EXPERIMENT}/model.onnx`, mounted read-only |
+| `dashboard` | `frontend/Dockerfile` (Vite build, nginx) | forwards `/api/` to the API, so the browser sees one origin |
+| `mlflow` (profile) | `docker/mlflow.Dockerfile` (MLflow pinned as for training) | mounts `${ROADVISION_MLFLOW_STORE}` read-only and serves a copy |
+
+Ports are bound to `127.0.0.1` only. Settings come from `.env` (see `.env.example`).
+Images contain code only: no dataset, no weights, no credentials (`.dockerignore` is an
+allow-list). Without an exported model the stack still starts and the dashboard says
+"No model is loaded" with the reason.
+
+### Continuous integration (Phase 11)
+
+`.github/workflows/ci.yml` runs on every push to `main` and on every pull request:
+
+1. Python 3.11: Ruff, Black and pytest, with MLflow as pinned for training (the few tests
+   that need PyTorch or Ultralytics are skipped there);
+2. the dashboard: `npm ci`, type check, Vitest, production build;
+3. Docker: `docker compose config`, a build of all three images, and a start of the API
+   image that must answer `/health` and refuse `/ready` without a model.
+
+It uses no secrets and pushes or deploys nothing.
+
 ## Configuration
 
 Configuration is kept out of the source code, in two layers:
@@ -447,11 +577,14 @@ Class map, which is fixed for the lifetime of the project:
 
 ```
 roadvision/
+├── .github/workflows/  # ci.yml: lint, tests, dashboard build, Docker images (Phase 11)
 ├── configs/            # versioned YAML configuration (data.yaml, train/*.yaml: E0-E5, A1, smoke)
 ├── constraints/        # train.txt: pinned Ultralytics / MLflow versions
 ├── data/               # DVC-managed; see data/README.md (only ID lists go to Git)
+├── docker/             # api.Dockerfile, mlflow.Dockerfile (Phase 10)
 ├── docs/               # classmate GPU guide, dataset preparation, experiments, handoff
-├── models/             # DVC-managed weights; see models/README.md
+├── frontend/           # React inspection dashboard + its Dockerfile and nginx config (Phase 9)
+├── models/             # DVC-managed checkpoints and ONNX exports; see models/README.md
 ├── notebooks/          # train_colab.ipynb (Colab: DVC pull + MLflow), train_kaggle.ipynb (Kaggle inputs)
 ├── reports/data/       # validation report, statistics and figures (committed)
 ├── reports/dataset/    # split report and annotated samples (committed)
@@ -460,18 +593,16 @@ roadvision/
 │   ├── data/           # download, validation, VOC→YOLO, split, subsets, protocols, tiling
 │   ├── training/       # training, sampling, MLflow tracking, whole-image evaluation, report
 │   ├── gpu.py          # `roadvision-gpu`: one command for a training machine
-│   ├── models/         # evaluation, ONNX export, benchmarks               (Phases 6-7)
+│   ├── models/         # ONNX export, ONNX Runtime detector, benchmark  (Phase 7)
+│   ├── serve/          # FastAPI inference service, `roadvision-serve`  (Phase 8)
 │   └── utils/          # paths, settings, config, logging, env diagnostic  (Phase 1)
 ├── tests/              # pytest suite for src/ (synthetic data, no download needed)
 ├── runs/, mlflow/      # training outputs and the MLflow store (git-ignored)
+├── docker-compose.yml  # api + dashboard (+ mlflow profile)
 ├── dvc.yaml            # data pipeline
 ├── pyproject.toml
 └── README.md
 ```
-
-Planned in later phases: `backend/` (FastAPI, Phase 8), `frontend/` (React, Phase 9),
-`docker-compose.yml` (Phase 10), `.github/workflows/` (Phase 11) and `rapport/` (Phase 12).
-`reports/` holds generated evidence, and `rapport/` will hold the written report that cites it.
 
 The Python package lives in `src/roadvision/` rather than directly in `src/`, so it
 imports as `roadvision.*` instead of the ambiguous `src.*`.

@@ -111,6 +111,7 @@ def test_phone_photos_are_measured_after_their_exif_rotation(model: Path) -> Non
 
 def test_bad_uploads_are_refused_with_a_reason(model: Path) -> None:
     with client(model=model, max_upload_mb=0.01, max_pixels=10_000) as api:
+
         def send(data: bytes, query: str = "") -> tuple[int, str]:  # fmt: skip
             answer = api.post(f"/predict{query}", files={"file": ("x.png", data, "image/png")})
             return answer.status_code, str(answer.json()["detail"])

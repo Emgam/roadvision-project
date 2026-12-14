@@ -1,0 +1,27 @@
+server {
+    listen 80;
+    server_name _;
+    root /usr/share/nginx/html;
+
+    # A little above the API's own limit (ROADVISION_SERVE_MAX_UPLOAD_MB, 10 MB by
+    # default) so that the API, not nginx, explains a refusal.
+    client_max_body_size ${ROADVISION_PROXY_MAX_BODY};
+
+    location /api/ {
+        proxy_pass ${ROADVISION_API_UPSTREAM}/;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 120s;
+    }
+
+    location /assets/ {
+        add_header Cache-Control "public, max-age=31536000, immutable";
+        try_files $uri =404;
+    }
+
+    location / {
+        add_header Cache-Control "no-cache";
+        try_files $uri /index.html;
+    }
+}

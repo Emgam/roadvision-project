@@ -1,0 +1,64 @@
+# RoadVision: inference API + inspection dashboard (+ MLflow UI on request).
+#
+#   docker compose up --build                     # API on :8000, dashboard on :8080
+#   docker compose --profile mlflow up --build    # also the MLflow UI on :5000
+#
+# Settings come from your environment or from a .env file next to this one (see
+# .env.example). Nothing here holds credentials. The model and the MLflow store are
+# mounted read-only from your checkout; they are never copied into an image.
+name: roadvision
+
+services:
+  api:
+    build:
+      context: .
+      dockerfile: docker/api.Dockerfile
+    image: roadvision-api:local
+    environment:
+      # models/onnx/<experiment>/model.onnx, written by `roadvision-model export`
+      ROADVISION_SERVE_MODEL: /models/${ROADVISION_EXPERIMENT:-colab_E2_yolo11n_dev50_640_continue}/model.onnx
+      ROADVISION_SERVE_CONF: ${ROADVISION_SERVE_CONF:-0.25}
+      ROADVISION_SERVE_IOU: ${ROADVISION_SERVE_IOU:-0.7}
+      ROADVISION_SERVE_MAX_UPLOAD_MB: ${ROADVISION_SERVE_MAX_UPLOAD_MB:-10}
+      ROADVISION_SERVE_THREADS: ${ROADVISION_SERVE_THREADS:-0}
+      ROADVISION_SERVE_LOG_FORMAT: ${ROADVISION_SERVE_LOG_FORMAT:-console}
+    volumes:
+      - type: bind
+        source: ./models/onnx
+        target: /models
+        read_only: true
+        bind:
+          create_host_path: true
+    ports:
+      - "127.0.0.1:${ROADVISION_API_PORT:-8000}:8000"
+    restart: unless-stopped
+
+  dashboard:
+    build:
+      context: ./frontend
+    image: roadvision-dashboard:local
+    environment:
+      ROADVISION_API_UPSTREAM: http://api:8000
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${ROADVISION_DASHBOARD_PORT:-8080}:80"
+    restart: unless-stopped
+
+  mlflow:
+    profiles: ["mlflow"]
+    build:
+      context: .
+      dockerfile: docker/mlflow.Dockerfile
+    image: roadvision-mlflow:local
+    volumes:
+      # Your store (mlflow.db + artifacts/), read-only; the container serves a copy.
+      - type: bind
+        source: ${ROADVISION_MLFLOW_STORE:-./mlflow}
+        target: /store
+        read_only: true
+        bind:
+          create_host_path: true
+    ports:
+      - "127.0.0.1:${ROADVISION_MLFLOW_PORT:-5000}:5000"
