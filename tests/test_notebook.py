@@ -112,12 +112,15 @@ def test_project_commands_use_existing_options(notebook: dict) -> None:
     assert {"--config", "--device", "--batch"} <= options(train_cli.build_parser(), "evaluate")
 
 
-def test_default_experiment_is_e2_and_its_source_exists(notebook: dict) -> None:
-    (config,) = re.findall(r'^CONFIG = "([^"]+)"', "".join(code_cells(notebook)), re.M)
-    e2 = load_train_config(Path(config), ROOT)
-    assert e2.experiment.name == "colab_E2_yolo11n_dev50_640_continue"
-    source = Path(e2.model.weights).parent.name
-    assert (ROOT / "configs" / "train" / f"{source}.yaml").is_file()
+def test_default_experiment_is_e3_and_e2_can_still_be_chosen(notebook: dict) -> None:
+    source = "".join(code_cells(notebook))
+    (config,) = re.findall(r'^CONFIG = "([^"]+)"', source, re.M)
+    e3 = load_train_config(Path(config), ROOT)
+    assert e3.experiment.name == "colab_E3_yolo11n_dev50_tiles1024" and e3.data.tiles is not None
+    assert "colab_E2_yolo11n_dev50_640_continue.yaml" in source
+    e2 = load_train_config(Path("configs/train/colab_E2_yolo11n_dev50_640_continue.yaml"), ROOT)
+    start = Path(e2.model.weights).parent.name  # E2 starts from E1's best.pt
+    assert (ROOT / "configs" / "train" / f"{start}.yaml").is_file()
 
 
 def test_settings_and_resume_use_the_project(notebook: dict) -> None:
@@ -207,28 +210,30 @@ def test_without_the_dataset_input_it_says_what_to_add(notebook: dict, tmp_path:
 
 
 # --------------------------------------------------------------------------- dataset
-def run_dataset_cell(notebook: dict, tmp_path: Path, data_in: Path, manifests: list[Path]) -> list:
+def run_dataset_cell(notebook: dict, tmp_path: Path, data_in: Path, manifests: list[Path], tiles_in: Path | None = None, tiles: str | None = None) -> list:  # fmt: skip
     code = tmp_path / "code"
     code.mkdir(exist_ok=True)
     shutil.copyfile(ROOT / "dvc.lock", code / "dvc.lock")
     calls: list = []
     scope = {"yaml": yaml, "hashlib": hashlib, "shutil": shutil, "Path": Path, "PY": "python",
-             "CODE_DIR": code, "DATA_IN": data_in, "found": {"manifest.csv": manifests},
-             "sh": lambda *c, **k: calls.append(c)}  # fmt: skip
+             "CODE_DIR": code, "DATA_IN": data_in, "TILES_IN": tiles_in, "CONFIG": "c.yaml",
+             "CFG": {"data": {"tiles": tiles} if tiles else {}},
+             "found": {"manifest.csv": manifests}, "sh": lambda *c, **k: calls.append(c)}  # fmt: skip
     exec(compile(section(notebook, 6), "dataset_cell", "exec"), scope)
     return calls
 
 
 def locked(name: str) -> str:
     lock = yaml.safe_load((ROOT / "dvc.lock").read_text(encoding="utf-8"))
-    (md5,) = [o["md5"] for o in lock["stages"]["package"]["outs"] if Path(o["path"]).name == name]
+    stage = "package_tiles" if "tiles" in name else "package"
+    (md5,) = [o["md5"] for o in lock["stages"][stage]["outs"] if Path(o["path"]).name == name]
     return md5
 
 
-def fake_package_files(folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def fake_package_files(folder: Path, monkeypatch: pytest.MonkeyPatch, dataset: str = "rdd2022_yolo") -> None:  # fmt: skip
     """The sidecar and checksum list, with hashlib reporting the MD5 that dvc.lock records."""
     folder.mkdir(parents=True, exist_ok=True)
-    for name in ("rdd2022_yolo.zip.json", "rdd2022_yolo.files.md5"):
+    for name in (f"{dataset}.zip.json", f"{dataset}.files.md5"):
         (folder / name).write_text(name)
     real_md5 = hashlib.md5
 
@@ -238,7 +243,7 @@ def fake_package_files(folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
         def hexdigest(self) -> str:
             text = self.data.decode(errors="replace")
-            return locked(text) if text.startswith("rdd2022_yolo") else real_md5(self.data).hexdigest()  # fmt: skip
+            return locked(text) if text.startswith("rdd2022_") else real_md5(self.data).hexdigest()  # fmt: skip
 
     monkeypatch.setattr(hashlib, "md5", Md5)
 
@@ -276,3 +281,35 @@ def test_an_unpacked_upload_is_copied_then_every_file_checked(notebook: dict, tm
     assert ("python", "-m", "roadvision.data.cli", "verify") in calls
     calls = run_dataset_cell(notebook, tmp_path, data_in, [unpacked / "manifest.csv"])
     assert ("python", "-m", "roadvision.data.cli", "verify", "--quick") in calls  # already here
+
+
+def unpacked(folder: Path, tiles: bool) -> Path:
+    (folder / "images").mkdir(parents=True)
+    (folder / "dataset.yaml").write_text("path: .")
+    (folder / "manifest.csv").write_text("split,stem\n")
+    if tiles:
+        (folder / "sources.csv").write_text("tile,source\n")
+    return folder / "manifest.csv"
+
+
+def test_e3_brings_the_tiles_too_each_checked_against_dvc_lock(notebook: dict, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
+    data_in, tiles_in = tmp_path / "in", tmp_path / "tiles_in"
+    fake_package_files(data_in, monkeypatch)
+    fake_package_files(tiles_in, monkeypatch, "rdd2022_tiles1024")
+    manifests = [unpacked(tiles_in / "rdd2022_tiles1024", tiles=True), unpacked(data_in / "rdd2022_yolo", tiles=False)]  # fmt: skip
+    calls = run_dataset_cell(notebook, tmp_path, data_in, manifests, tiles_in, "data/processed/rdd2022_tiles1024")  # fmt: skip
+    processed = tmp_path / "code/data/processed"
+    assert not (processed / "rdd2022_yolo/sources.csv").exists(), "the dataset, not the tiles"
+    assert (processed / "rdd2022_tiles1024/sources.csv").is_file()
+    assert (tmp_path / "code/data/export/rdd2022_tiles1024.files.md5").is_file()
+    assert ("python", "-m", "roadvision.data.cli", "verify") in calls
+    assert ("python", "-m", "roadvision.data.cli", "verify", "--tiles") in calls
+    assert {"--tiles", "--quick"} <= options(data_cli.build_parser(), "verify")
+
+
+def test_e3_without_the_tiles_input_says_what_to_add(notebook: dict, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
+    data_in = tmp_path / "in"
+    fake_package_files(data_in, monkeypatch)
+    manifests = [unpacked(data_in / "rdd2022_yolo", tiles=False)]
+    with pytest.raises(FileNotFoundError, match="add the input"):
+        run_dataset_cell(notebook, tmp_path, data_in, manifests, None, "data/processed/rdd2022_tiles1024")  # fmt: skip

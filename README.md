@@ -386,6 +386,7 @@ everything arrives as private Kaggle datasets:
 | Kaggle input | Files | From your PC |
 |---|---|---|
 | `roadvision-rdd2022-yolo` | `rdd2022_yolo.zip`, `rdd2022_yolo.zip.json`, `rdd2022_yolo.files.md5` | `data\export\` (the outputs of the DVC stage `package`) |
+| `roadvision-tiles1024` (E3 only) | `rdd2022_tiles1024.zip`, `.zip.json`, `.files.md5` | `data\export\` (the outputs of the DVC stage `package_tiles`) |
 | `roadvision-state` | `runs\<experiment>\` folders and `mlflow\` | `G:\My Drive\roadvision\` |
 
 The notebook checks the two small files against `dvc.lock`, then every dataset file against
