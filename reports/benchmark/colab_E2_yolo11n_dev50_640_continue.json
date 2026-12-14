@@ -1,0 +1,43 @@
+{
+  "images": 200,
+  "warmup": 3,
+  "machine": {
+    "platform": "Windows-11-10.0.26300-SP0",
+    "processor": "Intel64 Family 6 Model 142 Stepping 12, GenuineIntel",
+    "cpu_count": 8
+  },
+  "backends": {
+    "pytorch": {
+      "images": 200,
+      "median_ms": 165.88,
+      "p90_ms": 203.3,
+      "mean_ms": 165.55,
+      "images_per_second": 6.04,
+      "model_mb": 5.5
+    },
+    "onnxruntime": {
+      "images": 200,
+      "median_ms": 100.46,
+      "p90_ms": 123.48,
+      "mean_ms": 103.65,
+      "images_per_second": 9.65,
+      "model_mb": 10.67,
+      "agreement_with_pytorch": {
+        "reference_boxes": 243,
+        "matched": 242,
+        "share": 0.9959,
+        "iou_threshold": 0.9
+      },
+      "speedup_vs_pytorch": 1.6
+    }
+  },
+  "checkpoint": "colab_E2_yolo11n_dev50_640_continue",
+  "onnx": "model.onnx",
+  "imgsz": 640,
+  "thresholds": {
+    "conf": 0.25,
+    "iou": 0.7,
+    "max_det": 300
+  },
+  "threads": "onnxruntime default"
+}
