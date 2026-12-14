@@ -33,16 +33,22 @@ final evaluation and has not been scored yet.
 project's COCO-style evaluator on whole validation images). E2's weights are versioned with
 DVC (`models/checkpoints/colab_E2_yolo11n_dev50_640_continue.dvc`).
 
+E2's ONNX export (`models/onnx/colab_E2_yolo11n_dev50_640_continue.dvc`) scores 0.4588
+whole-image mAP50 and 0.2006 mAP50-95 on the validation split. On a laptop CPU (Intel Core
+i5-10210U, 200 validation photos) it runs in a median 100 ms per photo against 166 ms for
+PyTorch and reproduces 242 of PyTorch's 243 boxes
+([benchmark](reports/benchmark/colab_E2_yolo11n_dev50_640_continue.md)).
+
 - [x] **Phase 1**: repository, Python environment, configuration
 - [x] **Phase 2**: RDD2022 download, validation and statistics ([report](reports/data/README.md))
 - [x] **Phase 3**: VOC → YOLO conversion, leakage-safe split (30,703 / 3,840 / 3,840 images), dev50 subset, tiles
 - [x] **Phase 4**: YOLO11n training with MLflow tracking and DVC-versioned checkpoints (E1, E2 above)
 - [ ] Phase 5: YOLO11s and controlled experiments *(E3 notebooks ready; not run, the GPU quota ran out)*
 - [ ] Phase 6: evaluation *(validation and per-country done; test split pending)*
-- [ ] **Phase 7**: ONNX export and PyTorch vs ONNX Runtime benchmark *(code delivered and tested; E2 export and benchmark still to run)*
-- [x] **Phase 8**: FastAPI inference service + tests
-- [x] **Phase 9**: React inspection dashboard + tests
-- [ ] **Phase 10**: Docker Compose *(files delivered, compose file validated; images not built yet)*
+- [x] **Phase 7**: ONNX export, PyTorch vs ONNX Runtime benchmark, MLflow Model Registry (`roadvision-detector@champion`)
+- [x] **Phase 8**: asynchronous FastAPI inference service with Pydantic schemas + tests
+- [x] **Phase 9**: React inspection dashboard (photo upload and live webcam) + tests
+- [ ] **Phase 10**: Docker Compose: API, dashboard, MLflow UI *(compose file validated; images not built yet)*
 - [ ] **Phase 11**: GitHub Actions CI *(workflow written and linted; first run on GitHub pending)*
 - [ ] Phase 12: technical report *(draft written; test-split numbers pending)*
 
@@ -457,6 +463,25 @@ and `.md`. Speed depends on the machine, so the report records it.
 `runs/<experiment>/coco_val_onnx/` next to `coco_val/` (MLflow: `coco_onnx/val/...`
 next to `coco/val/...`), so the two can be compared directly.
 
+### Register it in the MLflow Model Registry (Phase 7)
+
+```bash
+roadvision-model register --checkpoint models/checkpoints/colab_E2_yolo11n_dev50_640_continue
+```
+
+With the same `ROADVISION_MLFLOW_DIR` / `ROADVISION_MLFLOW_MIRROR` as training, this adds
+the exact `model.onnx` that is served (same bytes, same SHA-256) to the registry:
+
+1. it is logged as an MLflow model (ONNX flavour, input/output signature, model card)
+   attached to the training run named in `model.json`;
+2. it becomes a version of the registered model `roadvision-detector`, tagged with its
+   SHA-256, experiment, commit and recorded scores;
+3. the alias `champion` moves to that version (`--alias` to choose another).
+
+The same file registered again creates no new version. The SHA-256 tag of a version is
+the one `GET /model` reports, so the registry shows which version the API serves. Open
+the MLflow UI (`roadvision-train ui`, or the `mlflow` Docker service), then **Models**.
+
 ### Inference API (Phase 8)
 
 ```bash
@@ -474,11 +499,16 @@ Every setting is a `ROADVISION_SERVE_*` environment variable (`.env.example` lis
 | `GET /health` | always 200 while the process runs; says whether a model is loaded and, if not, why |
 | `GET /ready` | 200 with a model, 503 with the reason without one |
 | `GET /model` | experiment, classes, input size, SHA-256, default thresholds, limits and the model card |
-| `POST /predict` | multipart `file` (JPEG, PNG, BMP, WebP), optional `conf`, `iou`, `max_det` → boxes in image pixels, counts per class, timing |
+| `POST /predict` | multipart `file` (JPEG, PNG, BMP, WebP, or a webcam frame), optional `conf`, `iou`, `max_det` → boxes in image pixels, counts per class, timing |
 
 ```bash
 curl -F "file=@road.jpg" "http://127.0.0.1:8000/predict?conf=0.25"
 ```
+
+The endpoints are asynchronous: uploads are received on the event loop while decoding and
+ONNX Runtime run in worker threads, so a slow inference never blocks `/health` or other
+requests. Every response is a Pydantic model (`src/roadvision/serve/schemas.py`), so
+`/docs` shows the request and response schemas and the error answers (400, 413, 503).
 
 The service starts without a model and says so instead of pretending. It refuses a
 `model.onnx` whose SHA-256 or classes differ from its `model_card.json`. Uploads are
@@ -497,6 +527,13 @@ npm run build      # type check, then the production build in frontend/dist/
 
 Set `ROADVISION_API_URL` before `npm run dev` if the API runs elsewhere. Drop or choose a
 photo to see the damage outlined on it, a count per class, and the list of detections.
+
+**Camera** switches to the webcam. Frames go to `/predict` one at a time, at the model's
+input size: the next frame is taken when the answer to the previous one arrives, so the
+rate follows the API's speed and requests never pile up. Boxes are drawn over the live
+video, with the frame rate and the latency per frame. Browsers allow the camera only on
+`http://localhost` or HTTPS; the camera is released on **Stop camera**, when switching
+back to photos, and when the page closes.
 The confidence slider filters in the browser: the dashboard asks once at 5% and hides
 what is under the slider. That gives the same boxes as asking again, because a box
 under the threshold can never suppress one above it. The model panel shows only what
@@ -505,15 +542,18 @@ the model card recorded.
 ### Docker Compose (Phase 10)
 
 ```bash
-docker compose up --build                       # dashboard http://localhost:8080, API http://localhost:8000/docs
-docker compose --profile mlflow up --build      # also the MLflow UI on http://localhost:5000
+docker compose up --build      # or docker-compose up --build
 ```
+
+- dashboard: http://localhost:8080 (photo upload and webcam)
+- API and its Swagger UI: http://localhost:8000/docs
+- MLflow UI (runs, metrics, Model Registry): http://localhost:5000
 
 | Service | Image | Notes |
 |---|---|---|
 | `api` | `docker/api.Dockerfile` (Python 3.11 slim, `.[serve]`, non-root) | serves `models/onnx/${ROADVISION_EXPERIMENT}/model.onnx`, mounted read-only |
 | `dashboard` | `frontend/Dockerfile` (Vite build, nginx) | forwards `/api/` to the API, so the browser sees one origin |
-| `mlflow` (profile) | `docker/mlflow.Dockerfile` (MLflow pinned as for training) | mounts `${ROADVISION_MLFLOW_STORE}` read-only and serves a copy |
+| `mlflow` | `docker/mlflow.Dockerfile` (MLflow pinned as for training) | mounts `${ROADVISION_MLFLOW_STORE}` read-only and serves a copy |
 
 Ports are bound to `127.0.0.1` only. Settings come from `.env` (see `.env.example`).
 Images contain code only: no dataset, no weights, no credentials (`.dockerignore` is an
@@ -593,12 +633,12 @@ roadvision/
 │   ├── data/           # download, validation, VOC→YOLO, split, subsets, protocols, tiling
 │   ├── training/       # training, sampling, MLflow tracking, whole-image evaluation, report
 │   ├── gpu.py          # `roadvision-gpu`: one command for a training machine
-│   ├── models/         # ONNX export, ONNX Runtime detector, benchmark  (Phase 7)
+│   ├── models/         # ONNX export, ONNX Runtime detector, benchmark, registry (Phase 7)
 │   ├── serve/          # FastAPI inference service, `roadvision-serve`  (Phase 8)
 │   └── utils/          # paths, settings, config, logging, env diagnostic  (Phase 1)
 ├── tests/              # pytest suite for src/ (synthetic data, no download needed)
 ├── runs/, mlflow/      # training outputs and the MLflow store (git-ignored)
-├── docker-compose.yml  # api + dashboard (+ mlflow profile)
+├── docker-compose.yml  # api + dashboard + mlflow
 ├── dvc.yaml            # data pipeline
 ├── pyproject.toml
 └── README.md

@@ -71,9 +71,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Compose file is valid
-        run: docker compose --profile mlflow config --quiet
+        run: docker compose config --quiet
       - name: Build
-        run: docker compose --profile mlflow build
+        run: docker compose build
       - name: API starts and reports honestly without a model
         run: |
           docker run -d --name api -p 8000:8000 roadvision-api:local
