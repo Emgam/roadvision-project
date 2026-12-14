@@ -376,16 +376,30 @@ what is needed for the published model. The notebook changes no training paramet
 difference is still logged: Colab's T4 trains with mixed precision, while a GTX 16xx trains
 without it (`train.amp_effective`).
 
-### Training on Kaggle
+### Training on Kaggle (when Colab has no GPU left)
 
-Kaggle cannot reach a Google Drive DVC remote. For Kaggle,
-[`notebooks/train_kaggle.ipynb`](notebooks/train_kaggle.ipynb) uses zips uploaded as a private
-dataset instead. Create them on your PC:
+[`notebooks/train_kaggle.ipynb`](notebooks/train_kaggle.ipynb) runs the same commands on
+Kaggle. It can start an experiment, or continue a run that Colab started, in the same MLflow
+run and on the commit the run started on. Kaggle cannot reach the Google Drive DVC remote, so
+everything arrives as private Kaggle datasets:
 
-```bash
-roadvision-data package    # data/export/rdd2022_yolo.zip + .json (MD5-checked against dvc.lock on arrival)
-git archive --format=zip --prefix=roadvision/ -o data/export/roadvision-code.zip HEAD
-```
+| Kaggle input | Files | From your PC |
+|---|---|---|
+| `roadvision-rdd2022-yolo` | `rdd2022_yolo.zip`, `rdd2022_yolo.zip.json`, `rdd2022_yolo.files.md5` | `data\export\` (the outputs of the DVC stage `package`) |
+| `roadvision-state` | `runs\<experiment>\` folders and `mlflow\` | `G:\My Drive\roadvision\` |
+
+The notebook checks the two small files against `dvc.lock`, then every dataset file against
+`rdd2022_yolo.files.md5`, so it trains on exactly the DVC version. This works whether Kaggle
+keeps the zip or unpacks it on upload. Run folders go to the saved output (`/kaggle/working`).
+The MLflow store is copied there after every epoch, with the same one-writer lease as on Drive.
+`SESSION_HOURS = 11` pauses before Kaggle's 12-hour limit. To continue, add the notebook's own
+output as an input and **Save & Run All** again; the notebook takes the copy of each run that
+got furthest.
+
+Afterwards, copy `runs\<experiment>` and `mlflow` from the output back to
+`G:\My Drive\roadvision\`. Then version the model on your PC with
+`roadvision-train checkpoint`, `dvc add` and `dvc push`. The notebook's last cell prints the
+exact commands.
 
 ## Configuration
 
@@ -437,7 +451,7 @@ roadvision/
 ├── data/               # DVC-managed; see data/README.md (only ID lists go to Git)
 ├── docs/               # classmate GPU guide, dataset preparation, experiments, handoff
 ├── models/             # DVC-managed weights; see models/README.md
-├── notebooks/          # train_colab.ipynb (Colab: DVC pull + MLflow), train_kaggle.ipynb
+├── notebooks/          # train_colab.ipynb (Colab: DVC pull + MLflow), train_kaggle.ipynb (Kaggle inputs)
 ├── reports/data/       # validation report, statistics and figures (committed)
 ├── reports/dataset/    # split report and annotated samples (committed)
 ├── reports/tiling/     # tiling report and box-size comparison (committed, `tile` stage)

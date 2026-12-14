@@ -1,23 +1,32 @@
-"""The Kaggle notebook (uploaded zips): valid, output-free, in step with the commands it calls.
+"""The Kaggle notebook: valid, output-free, in step with the commands it calls, and its logic.
 
-The Colab notebook, which pulls the dataset with DVC, is tested in test_colab_notebook.py.
+Kaggle cannot reach the Google Drive DVC remote: the dataset files of `dvc.lock` and the run
+folders + MLflow copy come in as Kaggle inputs. The Colab notebook is tested in
+test_colab_notebook.py.
 """
 
 from __future__ import annotations
 
 import ast
+import dataclasses
+import hashlib
 import json
 import re
+import shutil
 from argparse import ArgumentParser
 from pathlib import Path
 
 import pytest
+import yaml
 
 from roadvision.data import cli as data_cli
 from roadvision.training import cli as train_cli
 from roadvision.training.config import load_train_config
+from roadvision.training.train import RunState
+from roadvision.utils.settings import Settings
 
-NOTEBOOK = Path(__file__).resolve().parents[1] / "notebooks" / "train_kaggle.ipynb"
+ROOT = Path(__file__).resolve().parents[1]
+NOTEBOOK = ROOT / "notebooks" / "train_kaggle.ipynb"
 
 
 @pytest.fixture(scope="module")
@@ -27,6 +36,11 @@ def notebook() -> dict:
 
 def code_cells(notebook: dict) -> list[str]:
     return ["".join(c["source"]) for c in notebook["cells"] if c["cell_type"] == "code"]
+
+
+def section(notebook: dict, number: int) -> str:
+    (cell,) = [c for c in code_cells(notebook) if c.startswith(f"# ---- {number}. ")]
+    return cell
 
 
 def python_of(cell: str) -> str:
@@ -42,6 +56,17 @@ def options(parser: ArgumentParser, command: str) -> set[str]:
     return set(subparsers.choices[command]._option_string_actions)
 
 
+def command_calls(notebook: dict) -> list[list[object]]:
+    """Arguments of every ``sh(...)``/``call(...)`` (constants as values, others as ``<?>``)."""
+    calls = []
+    for cell in code_cells(notebook):
+        for node in ast.walk(ast.parse(python_of(cell))):
+            if isinstance(node, ast.Call) and getattr(node.func, "id", None) in ("sh", "call"):
+                calls.append([a.value if isinstance(a, ast.Constant) else "<?>" for a in node.args])
+    return calls
+
+
+# --------------------------------------------------------------------------- static checks
 def test_notebook_is_valid_and_has_no_outputs(notebook: dict) -> None:
     assert notebook["nbformat"] == 4
     assert notebook["metadata"]["accelerator"] == "GPU"
@@ -59,55 +84,195 @@ def test_code_cells_are_valid_python(notebook: dict) -> None:
 
 
 def test_training_command_uses_existing_options(notebook: dict) -> None:
-    shell = [line for cell in code_cells(notebook) for line in cell.splitlines() if line.startswith("!")]  # fmt: skip
+    shell = [line.strip() for cell in code_cells(notebook) for line in cell.splitlines() if line.strip().startswith("!")]  # fmt: skip
     (train,) = [line for line in shell if "roadvision.training.cli run" in line]
     used = set(re.findall(r"(?<![\w-])--[a-z][a-z-]*", train))
-    assert used <= options(train_cli.build_parser(), "run")
-    assert {"--config", "--device", "--workers"} <= used
-
-
-def test_data_commands_use_existing_options(notebook: dict) -> None:
-    calls = []
-    for cell in code_cells(notebook):
-        for node in ast.walk(ast.parse(python_of(cell))):
-            if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "sh":
-                calls.append([a.value for a in node.args if isinstance(a, ast.Constant)])
-    (restore,) = [c for c in calls if "roadvision.data.cli" in c]
-    command = restore[restore.index("roadvision.data.cli") + 1]
-    assert command == "restore"
-    used = {a for a in restore if isinstance(a, str) and a.startswith("--")}
-    assert used and used <= options(data_cli.build_parser(), "restore")
-
-
-def test_session_option_matches_the_cli(notebook: dict) -> None:
+    run_options = options(train_cli.build_parser(), "run")
+    assert {"--config", "--device", "--workers", "--batch"} <= used <= run_options
     source = "".join(code_cells(notebook))
-    assert "--session-hours" in source
-    assert "--session-hours" in options(train_cli.build_parser(), "run")
+    for option in ("--session-hours", "--max-hours", "--cache"):
+        assert f'f"{option} {{' in source and option in run_options, option
+    assert re.search(r"^SESSION_HOURS = 11\b", source, re.M), "pause before Kaggle's 12 hours"
 
 
-def test_default_experiment_exists(notebook: dict, project_root: Path) -> None:
+def test_project_commands_use_existing_options(notebook: dict) -> None:
+    parsers = {"roadvision.data.cli": data_cli.build_parser(), "roadvision.training.cli": train_cli.build_parser()}  # fmt: skip
+    seen = set()
+    for call in command_calls(notebook):
+        module = next((m for m in parsers if m in call), None)
+        if module is None:
+            continue
+        command = call[call.index(module) + 1]
+        used = {a for a in call if isinstance(a, str) and a.startswith("--")}
+        assert used <= options(parsers[module], command), (command, used)
+        seen.add(command)
+    assert {"restore", "verify", "inspect", "checkpoint", "show"} <= seen
+    evaluate = section(notebook, 11)
+    assert '"roadvision.training.cli", "evaluate", "--config", CONFIG, "--device", "0"]' in evaluate
+    assert {"--config", "--device", "--batch"} <= options(train_cli.build_parser(), "evaluate")
+
+
+def test_default_experiment_is_e2_and_its_source_exists(notebook: dict) -> None:
     (config,) = re.findall(r'^CONFIG = "([^"]+)"', "".join(code_cells(notebook)), re.M)
-    assert load_train_config(Path(config), project_root).experiment.id == "A"
+    e2 = load_train_config(Path(config), ROOT)
+    assert e2.experiment.name == "colab_E2_yolo11n_dev50_640_continue"
+    source = Path(e2.model.weights).parent.name
+    assert (ROOT / "configs" / "train" / f"{source}.yaml").is_file()
 
 
-def test_expected_files_are_what_the_pc_commands_produce(notebook: dict) -> None:
-    text = "".join("".join(c["source"]) for c in notebook["cells"])
-    for name in ("rdd2022_yolo.zip", "rdd2022_yolo.zip.json", "roadvision-code.zip"):
-        assert name in text
-    assert "roadvision-data package" in text
-    assert "git archive --format=zip --prefix=roadvision/ -o data\\export\\roadvision-code.zip HEAD" in text  # fmt: skip
-
-
-def test_python_of_hosted_notebooks_is_accepted(notebook: dict, project_root: Path) -> None:
-    """Colab and Kaggle choose the Python; their preinstalled PyTorch only exists for it."""
-    tomllib = pytest.importorskip("tomllib")
-    specifiers = pytest.importorskip("packaging.specifiers")
-    pyproject = tomllib.loads((project_root / "pyproject.toml").read_text(encoding="utf-8"))
-    required = specifiers.SpecifierSet(pyproject["project"]["requires-python"])
-    for python in ("3.11.9", "3.12.3", "3.13.15"):  # 3.13.15: Google Colab, October 2026
-        assert python in required, python
-    for python in ("3.10.14", "3.14.0"):
-        assert python not in required, python
+def test_settings_and_resume_use_the_project(notebook: dict) -> None:
     source = "".join(code_cells(notebook))
-    assert '["requires-python"]' in source  # checked before pip install, with a clear message
-    assert source.index("requires-python") < source.index('"pip", "install"')
+    names = set(re.findall(r'os\.environ\["ROADVISION_([A-Z_]+)"\]', source))
+    assert names == {"RUNS_DIR", "MLFLOW_DIR", "MLFLOW_MIRROR"}
+    assert {n.lower() for n in names} <= set(Settings.model_fields)
+    assert "git_commit" in {f.name for f in dataclasses.fields(RunState)}
+    assert source.index('"git", "fetch"') < source.index("started_on") < source.index('"pip", "install"')  # fmt: skip
+    assert source.index('["requires-python"]') < source.index('"pip", "install"')
+    assert '"--force", "--detach"' in section(notebook, 4)  # untracked pointers never block it
+
+
+def test_no_secret_is_asked_for_or_stored(notebook: dict) -> None:
+    text = "".join("".join(c["source"]) for c in notebook["cells"])
+    for forbidden in ("userdata.get", "GITHUB_TOKEN", "ghp_", "password=", "api_key", "kaggle.json", "KAGGLE_KEY"):  # fmt: skip
+        assert forbidden not in text, forbidden
+
+
+def test_the_hand_back_commands_exist(notebook: dict) -> None:
+    cell = section(notebook, 13)
+    assert "roadvision-train checkpoint --config {CONFIG}" in cell
+    assert "--config" in options(train_cli.build_parser(), "checkpoint")
+    assert "dvc push models/checkpoints/{EXPERIMENT}.dvc" in cell
+
+
+# --------------------------------------------------------------------------- inputs
+def write_run(runs: Path, name: str, status: str, epochs: int, sessions: int = 1) -> Path:
+    run = runs / name
+    (run / "weights").mkdir(parents=True)
+    state = {"status": status, "epochs_done": epochs, "sessions": sessions}
+    (run / "roadvision_run.json").write_text(json.dumps(state))
+    (run / "weights" / "last.pt").write_text(f"{name} after {epochs}")
+    return run
+
+
+def write_mirror(folder: Path, generation: int) -> None:
+    folder.mkdir(parents=True)
+    (folder / "mlflow.db").write_text(f"push {generation}")
+    (folder / "sync.json").write_text(json.dumps({"generation": generation}))
+
+
+def run_inputs_cell(notebook: dict, inputs: Path, work: Path) -> dict:
+    import os
+
+    scope = {"os": os, "json": json, "shutil": shutil, "Path": Path, "INPUT": inputs, "WORK": work}
+    exec(compile(section(notebook, 3), "inputs_cell", "exec"), scope)
+    return scope
+
+
+def state_of(run: Path) -> dict:
+    return json.loads((run / "roadvision_run.json").read_text())
+
+
+def test_each_run_and_the_mlflow_copy_come_from_the_input_that_got_furthest(notebook: dict, tmp_path: Path) -> None:  # fmt: skip
+    inputs, work = tmp_path / "input", tmp_path / "working"
+    dataset = inputs / "roadvision-rdd2022-yolo"
+    dataset.mkdir(parents=True)
+    (dataset / "rdd2022_yolo.zip.json").write_text("{}")
+    upload = inputs / "roadvision-state" / "roadvision"  # Kaggle unpacked the uploaded zip
+    write_run(upload / "runs", "colab_E1_yolo11n_dev50_640", "finished", 30, 2)
+    write_run(upload / "runs", "colab_E2_yolo11n_dev50_640_continue", "running", 5)
+    write_mirror(upload / "mlflow", 40)
+    earlier = inputs / "train-kaggle-output"  # the output of the previous Kaggle session
+    write_run(earlier / "runs", "colab_E2_yolo11n_dev50_640_continue", "running", 12, 2)
+    write_mirror(earlier / "mlflow", 52)
+
+    scope = run_inputs_cell(notebook, inputs, work)
+    assert scope["DATA_IN"] == dataset
+    assert state_of(work / "runs" / "colab_E2_yolo11n_dev50_640_continue")["epochs_done"] == 12
+    assert state_of(work / "runs" / "colab_E1_yolo11n_dev50_640")["status"] == "finished"
+    assert (work / "mlflow" / "mlflow.db").read_text() == "push 52"
+
+    # Later in the same session this machine's own copies are ahead: they are kept.
+    e2 = work / "runs" / "colab_E2_yolo11n_dev50_640_continue"
+    (e2 / "roadvision_run.json").write_text(json.dumps({"status": "running", "epochs_done": 15, "sessions": 3}))  # fmt: skip
+    (work / "mlflow" / "sync.json").write_text(json.dumps({"generation": 60}))
+    run_inputs_cell(notebook, inputs, work)
+    assert state_of(e2)["epochs_done"] == 15
+    assert json.loads((work / "mlflow" / "sync.json").read_text())["generation"] == 60
+
+
+def test_without_the_dataset_input_it_says_what_to_add(notebook: dict, tmp_path: Path) -> None:
+    (tmp_path / "input").mkdir()
+    with pytest.raises(FileNotFoundError, match="add the dataset input"):
+        run_inputs_cell(notebook, tmp_path / "input", tmp_path / "working")
+
+
+# --------------------------------------------------------------------------- dataset
+def run_dataset_cell(notebook: dict, tmp_path: Path, data_in: Path, manifests: list[Path]) -> list:
+    code = tmp_path / "code"
+    code.mkdir(exist_ok=True)
+    shutil.copyfile(ROOT / "dvc.lock", code / "dvc.lock")
+    calls: list = []
+    scope = {"yaml": yaml, "hashlib": hashlib, "shutil": shutil, "Path": Path, "PY": "python",
+             "CODE_DIR": code, "DATA_IN": data_in, "found": {"manifest.csv": manifests},
+             "sh": lambda *c, **k: calls.append(c)}  # fmt: skip
+    exec(compile(section(notebook, 6), "dataset_cell", "exec"), scope)
+    return calls
+
+
+def locked(name: str) -> str:
+    lock = yaml.safe_load((ROOT / "dvc.lock").read_text(encoding="utf-8"))
+    (md5,) = [o["md5"] for o in lock["stages"]["package"]["outs"] if Path(o["path"]).name == name]
+    return md5
+
+
+def fake_package_files(folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The sidecar and checksum list, with hashlib reporting the MD5 that dvc.lock records."""
+    folder.mkdir(parents=True, exist_ok=True)
+    for name in ("rdd2022_yolo.zip.json", "rdd2022_yolo.files.md5"):
+        (folder / name).write_text(name)
+    real_md5 = hashlib.md5
+
+    class Md5:
+        def __init__(self, data: bytes = b"") -> None:
+            self.data = data
+
+        def hexdigest(self) -> str:
+            text = self.data.decode(errors="replace")
+            return locked(text) if text.startswith("rdd2022_yolo") else real_md5(self.data).hexdigest()  # fmt: skip
+
+    monkeypatch.setattr(hashlib, "md5", Md5)
+
+
+def test_package_files_must_match_dvc_lock(notebook: dict, tmp_path: Path) -> None:
+    data_in = tmp_path / "in"
+    data_in.mkdir()
+    (data_in / "rdd2022_yolo.zip.json").write_text("an older version")
+    (data_in / "rdd2022_yolo.files.md5").write_text("an older version")
+    with pytest.raises(RuntimeError, match=r"dvc\.lock says"):
+        run_dataset_cell(notebook, tmp_path, data_in, [])
+
+
+def test_a_kept_zip_is_restored_against_its_dvc_lock_md5(notebook: dict, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
+    data_in = tmp_path / "in"
+    fake_package_files(data_in, monkeypatch)
+    (data_in / "rdd2022_yolo.zip").write_text("zip")
+    calls = run_dataset_cell(notebook, tmp_path, data_in, [])
+    restore = [c for c in calls if "restore" in c]
+    assert restore == [("python", "-m", "roadvision.data.cli", "restore", "--archive", data_in / "rdd2022_yolo.zip", "--md5", locked("rdd2022_yolo.zip"))]  # fmt: skip
+    assert ("python", "-m", "roadvision.data.cli", "verify") in calls  # every file's MD5
+    assert (tmp_path / "code/data/export/rdd2022_yolo.files.md5").is_file()
+
+
+def test_an_unpacked_upload_is_copied_then_every_file_checked(notebook: dict, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
+    data_in = tmp_path / "in"
+    fake_package_files(data_in, monkeypatch)
+    unpacked = data_in / "rdd2022_yolo"
+    (unpacked / "images").mkdir(parents=True)
+    (unpacked / "dataset.yaml").write_text("path: .")
+    (unpacked / "manifest.csv").write_text("split,stem\n")
+    calls = run_dataset_cell(notebook, tmp_path, data_in, [unpacked / "manifest.csv"])
+    assert (tmp_path / "code/data/processed/rdd2022_yolo/dataset.yaml").is_file()
+    assert not [c for c in calls if "restore" in c]
+    assert ("python", "-m", "roadvision.data.cli", "verify") in calls
+    calls = run_dataset_cell(notebook, tmp_path, data_in, [unpacked / "manifest.csv"])
+    assert ("python", "-m", "roadvision.data.cli", "verify", "--quick") in calls  # already here
