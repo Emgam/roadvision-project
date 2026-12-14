@@ -70,6 +70,7 @@ roadvision-data = "roadvision.data.cli:main"
 roadvision-train = "roadvision.training.cli:main"
 roadvision-gpu = "roadvision.gpu:main"
 roadvision-model = "roadvision.models.cli:main"
+roadvision-serve = "roadvision.serve.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
