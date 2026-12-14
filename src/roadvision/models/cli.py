@@ -28,7 +28,7 @@ from roadvision.models.export import (
 )
 from roadvision.models.onnx_detector import OnnxDetector, OnnxModelError
 from roadvision.utils.config import load_data_config
-from roadvision.utils.log import get_logger
+from roadvision.utils.log import get_logger, setup_logging
 from roadvision.utils.paths import resolve_path
 from roadvision.utils.settings import Settings, get_settings
 
@@ -146,6 +146,7 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     settings = get_settings()
+    setup_logging(settings.log_level, settings.log_format)  # without it, success is silent
     try:
         return int(args.handler(settings, args))
     except (ExportError, OnnxModelError, FileNotFoundError, ValueError) as exc:
