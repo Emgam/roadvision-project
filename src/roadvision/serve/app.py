@@ -12,6 +12,11 @@ orientation is applied (as OpenCV decodes it and as browsers display it).
 
 Without a usable model the service still starts, so the dashboard can say why: ``/ready``,
 ``/model`` and ``/predict`` then answer 503 with the reason. Nothing is ever made up.
+
+The endpoints are asynchronous: the event loop only receives uploads and sends answers,
+while decoding and ONNX Runtime run in worker threads (ONNX Runtime sessions are
+thread-safe), so a slow inference never blocks /health or other uploads. Every response
+is a Pydantic model (``roadvision.serve.schemas``), documented at ``/docs``.
 """
 
 from __future__ import annotations
@@ -26,6 +31,7 @@ from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import FastAPI, File, HTTPException, Query, Request, Response, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from PIL import Image, UnidentifiedImageError
@@ -33,6 +39,13 @@ from PIL import Image, UnidentifiedImageError
 from roadvision import __version__
 from roadvision.models.export import CARD_NAME, sha256
 from roadvision.models.onnx_detector import OnnxDetector, OnnxModelError, read_image
+from roadvision.serve.schemas import (
+    ERRORS,
+    Health,
+    ModelInfo,
+    Prediction,
+    Ready,
+)
 from roadvision.serve.settings import ServeSettings
 from roadvision.utils.log import get_logger
 
@@ -137,9 +150,15 @@ def create_app(
     app = FastAPI(
         title="RoadVision inference API",
         version=__version__,
-        description="Road damage detection (RDD2022 classes) with an ONNX export of a "
-        "RoadVision YOLO model.",
+        description="Road damage detection (longitudinal, transverse and alligator cracks, "
+        "potholes) with the ONNX export of a RoadVision YOLO11 model. Upload a photo or a "
+        "webcam frame to `/predict`.",
         lifespan=lifespan,
+        openapi_tags=[
+            {"name": "inference", "description": "Detect damage in an image."},
+            {"name": "model", "description": "What is being served."},
+            {"name": "service", "description": "Health checks for containers."},
+        ],
     )
     app.state.model = ModelState()
     app.state.settings = settings
@@ -171,23 +190,23 @@ def create_app(
             raise HTTPException(503, state.error or NO_MODEL)
         return state
 
-    @app.get("/health")
-    def health(request: Request) -> dict[str, Any]:
+    @app.get("/health", response_model=Health, tags=["service"])
+    async def health(request: Request) -> Health:
+        """Always 200 while the process runs; says whether a model is loaded and why not."""
         state: ModelState = request.app.state.model
-        return {
-            "status": "ok",
-            "version": __version__,
-            "model_loaded": state.ready,
-            "model_error": state.error,
-        }
+        return Health(
+            status="ok", version=__version__, model_loaded=state.ready, model_error=state.error
+        )
 
-    @app.get("/ready")
-    def ready(request: Request) -> dict[str, Any]:
+    @app.get("/ready", response_model=Ready, responses={503: ERRORS[503]}, tags=["service"])
+    async def ready(request: Request) -> Ready:
+        """200 when a model is loaded, 503 with the reason otherwise."""
         state = ready_model(request)
-        return {"ready": True, "sha256": state.sha256}
+        return Ready(ready=True, sha256=state.sha256 or "")
 
-    @app.get("/model")
-    def model(request: Request) -> dict[str, Any]:
+    @app.get("/model", response_model=ModelInfo, responses={503: ERRORS[503]}, tags=["model"])
+    async def model(request: Request) -> dict[str, Any]:
+        """What is served: classes, input size, SHA-256, default thresholds and model card."""
         state = ready_model(request)
         return {
             **_model_summary(state),
@@ -196,18 +215,24 @@ def create_app(
             "card": state.card,
         }
 
-    @app.post("/predict")
-    def predict(
+    @app.post("/predict", response_model=Prediction, responses=ERRORS, tags=["inference"])
+    async def predict(
         request: Request,
         file: Annotated[UploadFile, File(description="JPEG, PNG, BMP or WebP image")],
         conf: Annotated[float | None, Query(ge=0.0, le=1.0)] = None,
         iou: Annotated[float | None, Query(gt=0.0, le=1.0)] = None,
         max_det: Annotated[int | None, Query(ge=1, le=1000)] = None,
     ) -> dict[str, Any]:
+        """Detect road damage in one photo (or one webcam frame).
+
+        Boxes are in the pixels of the uploaded image after its EXIF rotation. Thresholds
+        not given fall back to the service defaults (see /model).
+        """
         state = ready_model(request)
-        assert state.detector is not None
+        detector = state.detector
+        assert detector is not None
         started = time.perf_counter()
-        data = file.file.read(settings.max_upload_bytes + 1)
+        data = await file.read(settings.max_upload_bytes + 1)
         if len(data) > settings.max_upload_bytes:
             raise HTTPException(413, f"upload larger than {settings.max_upload_mb:g} MB")
         if not data:
@@ -218,7 +243,7 @@ def create_app(
                 413, f"image is {width}x{height}; at most {settings.max_pixels:,} pixels"
             )
         try:
-            image = read_image(data)
+            image = await run_in_threadpool(read_image, data)
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
         decoded = time.perf_counter()
@@ -227,9 +252,9 @@ def create_app(
             "iou": settings.iou if iou is None else iou,
             "max_det": settings.max_det if max_det is None else max_det,
         }
-        detections = state.detector.predict(image, **thresholds)
+        detections = await run_in_threadpool(lambda: detector.predict(image, **thresholds))
         finished = time.perf_counter()
-        counts = {name: 0 for _, name in sorted(state.detector.names.items())}
+        counts = {name: 0 for _, name in sorted(detector.names.items())}
         for detection in detections:
             counts[detection.class_name] = counts.get(detection.class_name, 0) + 1
         log.info(

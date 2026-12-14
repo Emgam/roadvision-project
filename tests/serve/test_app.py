@@ -167,3 +167,63 @@ def test_check_command(monkeypatch: pytest.MonkeyPatch, model: Path, capsys: pyt
     monkeypatch.setenv("ROADVISION_SERVE_CONF", "high")
     assert cli.main(["--check"]) == 2
     assert "invalid ROADVISION_SERVE_* setting" in capsys.readouterr().err
+
+
+def test_swagger_documents_typed_schemas(model: Path) -> None:
+    with client(model=model) as api:
+        schema = api.get("/openapi.json").json()
+    components = schema["components"]["schemas"]
+    assert {"Prediction", "Detection", "ModelInfo", "Health", "ErrorResponse"} <= set(components)
+    predict = schema["paths"]["/predict"]["post"]
+    assert predict["responses"]["200"]["content"]["application/json"]["schema"] == {
+        "$ref": "#/components/schemas/Prediction"
+    }
+    assert {"400", "413", "503"} <= set(predict["responses"])
+    assert components["Detection"]["properties"]["box"]["maxItems"] == 4
+
+
+def test_a_slow_inference_does_not_block_other_requests() -> None:
+    """Inference runs in a worker thread: /health answers while a prediction is running."""
+    import asyncio
+    import time as clock
+
+    import httpx
+
+    from roadvision.serve.app import ModelState
+
+    class SlowDetector:
+        def __init__(self) -> None:
+            self.names = {0: "pothole"}
+            self.imgsz = 64
+
+        def predict(self, image: np.ndarray, **thresholds: object) -> list[object]:
+            clock.sleep(0.6)
+            return []
+
+    app = create_app(ServeSettings())
+    app.state.model = ModelState(
+        detector=SlowDetector(),  # type: ignore[arg-type]
+        path=Path("onnx/slow/model.onnx"),
+        sha256="0" * 64,
+        error=None,
+    )
+    finished: dict[str, float] = {}
+
+    async def scenario() -> None:
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://api") as api:
+
+            async def predict() -> None:
+                files = {"file": ("a.png", png(32, 32), "image/png")}
+                assert (await api.post("/predict", files=files)).status_code == 200
+                finished["predict"] = clock.perf_counter()
+
+            async def health() -> None:
+                await asyncio.sleep(0.1)  # the prediction is under way
+                assert (await api.get("/health")).status_code == 200
+                finished["health"] = clock.perf_counter()
+
+            await asyncio.gather(predict(), health())
+
+    asyncio.run(scenario())
+    assert finished["health"] < finished["predict"] - 0.3
