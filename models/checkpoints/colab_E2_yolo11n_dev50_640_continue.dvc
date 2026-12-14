@@ -1,0 +1,6 @@
+outs:
+- md5: fcb8c839939850040e5a03d5be445fc0.dir
+  size: 5520443
+  nfiles: 6
+  hash: md5
+  path: colab_E2_yolo11n_dev50_640_continue
