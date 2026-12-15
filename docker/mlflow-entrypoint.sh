@@ -12,6 +12,23 @@ rm -rf /data/mlflow
 mkdir -p /data/mlflow
 cp -R /store/. /data/mlflow/
 python -c "from pathlib import Path; from roadvision.training.tracking import localize_store; localize_store(Path('/data/mlflow'))"
+# Say which runs and registered models this store holds, so `docker compose logs mlflow`
+# shows at once whether ROADVISION_MLFLOW_STORE names the right store.
+python - <<'PY'
+import sqlite3
+db = sqlite3.connect("/data/mlflow/mlflow.db")
+q = lambda sql: db.execute(sql).fetchall()
+runs = q("SELECT e.name, r.name, r.status FROM runs r JOIN experiments e ON e.experiment_id = r.experiment_id"
+         " WHERE r.lifecycle_stage = 'active' ORDER BY r.start_time")
+print(f"MLflow store: {len(runs)} run(s)")
+for experiment, run, status in runs:
+    print(f"  {experiment} / {run} ({status})")
+try:
+    for name, alias, version in q("SELECT name, alias, version FROM registered_model_aliases"):
+        print(f"  model {name} @{alias} -> version {version}")
+except sqlite3.Error:
+    pass
+PY
 exec mlflow server \
     --backend-store-uri sqlite:////data/mlflow/mlflow.db \
     --artifacts-destination /data/mlflow/artifacts \
