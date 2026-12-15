@@ -82,9 +82,20 @@ jobs:
           for i in $(seq 1 30); do curl -sf localhost:8000/health && break; sleep 1; done
           curl -sf localhost:8000/health | grep -q '"model_loaded":false'
           test "$(curl -s -o /dev/null -w '%{http_code}' localhost:8000/ready)" = "503"
-      - name: API logs
+      - name: MLflow image serves a store
+        run: |
+          store="$RUNNER_TEMP/store"
+          mkdir -p "$store" && chmod 777 "$store"
+          docker run --rm -v "$store:/out" --entrypoint python roadvision-mlflow:local -c "from mlflow.tracking import MlflowClient; c = MlflowClient('sqlite:////out/mlflow.db'); e = c.create_experiment('roadvision', artifact_location='file:///out/artifacts'); r = c.create_run(e, run_name='ci-run'); c.set_terminated(r.info.run_id)"
+          docker run -d --name mlflow -p 5000:5000 -v "$store:/store:ro" roadvision-mlflow:local
+          for i in $(seq 1 60); do curl -sf localhost:5000/health && break; sleep 2; done
+          curl -sf localhost:5000/health
+          docker logs mlflow 2>&1 | grep -q "roadvision / ci-run"
+      - name: API and MLflow logs
         if: always()
-        run: docker logs api || true
+        run: |
+          docker logs api || true
+          docker logs mlflow || true
 
   publish:
     name: Publish images (CD)

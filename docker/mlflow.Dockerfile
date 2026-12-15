@@ -15,7 +15,11 @@ COPY src ./src
 COPY constraints ./constraints
 RUN pip install . mlflow -c constraints/train.txt && rm -rf /src
 COPY docker/mlflow-entrypoint.sh /usr/local/bin/mlflow-entrypoint
-RUN chmod 0755 /usr/local/bin/mlflow-entrypoint && useradd --uid 10001 --home-dir /app --create-home roadvision
+# /data is where the entrypoint puts its copy of the store: it must belong to the user
+# the server runs as (the store itself is mounted read-only at /store).
+RUN chmod 0755 /usr/local/bin/mlflow-entrypoint \
+    && useradd --uid 10001 --home-dir /app --create-home roadvision \
+    && mkdir -p /data && chown roadvision:roadvision /data
 USER roadvision
 WORKDIR /app
 EXPOSE 5000
