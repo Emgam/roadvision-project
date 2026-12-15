@@ -49,7 +49,7 @@ PyTorch and reproduces 242 of PyTorch's 243 boxes
 - [x] **Phase 8**: asynchronous FastAPI inference service with Pydantic schemas + tests
 - [x] **Phase 9**: React inspection dashboard (photo upload and live webcam) + tests
 - [ ] **Phase 10**: Docker Compose: API, dashboard, MLflow UI *(compose file validated; images not built yet)*
-- [ ] **Phase 11**: GitHub Actions CI *(workflow written and linted; first run on GitHub pending)*
+- [ ] **Phase 11**: GitHub Actions CI/CD: tests, image builds, publication to ghcr.io *(first run on GitHub pending)*
 - [ ] Phase 12: technical report *(draft written; test-split numbers pending)*
 
 ## Setup
@@ -568,9 +568,13 @@ allow-list). Without an exported model the stack still starts and the dashboard 
    that need PyTorch or Ultralytics are skipped there);
 2. the dashboard: `npm ci`, type check, Vitest, production build;
 3. Docker: `docker compose config`, a build of all three images, and a start of the API
-   image that must answer `/health` and refuse `/ready` without a model.
+   image that must answer `/health` and refuse `/ready` without a model;
+4. CD, on `main` only and once the three jobs above passed: the images are published to
+   the GitHub Container Registry as `ghcr.io/<owner>/roadvision-api`, `-dashboard` and
+   `-mlflow`, tagged with the commit and `latest`.
 
-It uses no secrets and pushes or deploys nothing.
+The only credential is the built-in, short-lived `GITHUB_TOKEN`. The images hold code
+only: the model and the MLflow store are mounted when the stack starts.
 
 ## Configuration
 

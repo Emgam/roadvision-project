@@ -1,6 +1,8 @@
-# Lint, tests and image builds on every push to main and every pull request.
-# No secrets are used: nothing is pushed, published or deployed, and no data or model
-# weights are downloaded (tests build their own tiny images and ONNX graphs).
+# CI: lint, tests and image builds on every push to main and every pull request.
+# CD: on main, once everything passed, the three images are published to the GitHub
+# Container Registry (ghcr.io/<owner>/roadvision-api, -dashboard, -mlflow).
+# The only credential is the built-in, short-lived GITHUB_TOKEN; no data or model weights
+# are downloaded or put into an image (tests build their own tiny images and ONNX graphs).
 name: CI
 
 on:
@@ -83,3 +85,32 @@ jobs:
       - name: API logs
         if: always()
         run: docker logs api || true
+
+  publish:
+    name: Publish images (CD)
+    needs: [images]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Log in to the GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build
+        run: docker compose build
+      - name: Push, tagged with the commit and latest
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          for service in api dashboard mlflow; do
+            image="ghcr.io/${owner}/roadvision-${service}"
+            docker tag "roadvision-${service}:local" "${image}:${GITHUB_SHA::7}"
+            docker tag "roadvision-${service}:local" "${image}:latest"
+            docker push --all-tags "${image}"
+          done
