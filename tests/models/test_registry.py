@@ -12,6 +12,8 @@ import shutil
 import sqlite3
 from contextlib import closing
 from pathlib import Path
+from urllib.parse import urlparse
+from urllib.request import url2pathname
 
 import pytest
 
@@ -63,7 +65,8 @@ def test_the_served_file_becomes_the_champion_version(project: tuple[Settings, P
 
     # The registered artifact holds the very bytes that are served, plus the card.
     logged = client.get_logged_model(first.model_id)
-    folder = Path(logged.artifact_location.removeprefix("file://"))
+    # file:///C:/... on Windows, file:///tmp/... elsewhere
+    folder = Path(url2pathname(urlparse(logged.artifact_location).path))
     assert hashlib.sha256((folder / "model.onnx").read_bytes()).hexdigest() == digest
     assert "MLmodel" in {p.name for p in folder.iterdir()}
 
