@@ -5,9 +5,11 @@
                          [--cache disk] [--restart] [--allow-cpu]
     roadvision-train compare   --config FILE [FILE ...] [--metric mAP50-95]
     roadvision-train evaluate  --config FILE [--split val|test] [--device 0] [--batch N]
-                               [--save-predictions]
+                               [--onnx FILE] [--save-predictions] [--label NAME]
+                               [--no-tracking] [--overwrite]
+    roadvision-train accept    --candidate FILE --baseline FILE [--reference FILE]
+                               [--label NAME] [--benchmarks DIR] [--resamples N] [--out DIR]
     roadvision-train report    [--split val|test] [--out DIR]
-    roadvision-train evaluate  --config FILE [--split val|test] [--onnx FILE]
     roadvision-train show      --config FILE   # what `run` would do next (no torch needed)
     roadvision-train checkpoint --config FILE   # best.pt + model.json for `dvc add`
     roadvision-train export    [--experiments NAME ...] [--out FILE]
@@ -19,7 +21,8 @@ refuses to overwrite a finished one (unless --restart). It refuses to train on t
 unless the experiment is a smoke test or --allow-cpu is given.
 
 Exit codes: 0 finished, 2 error, 3 paused by --session-hours (run it again to continue),
-4 CUDA out of memory (run it again with a smaller --batch: it resumes).
+4 CUDA out of memory (run it again with a smaller --batch: it resumes). `accept`: 0 every
+promotion condition holds, 5 at least one fails, 6 none fails but some are still pending.
 """
 
 from __future__ import annotations
@@ -37,12 +40,14 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from roadvision.training.acceptance import AcceptanceError
 from roadvision.training.callbacks import TrainingPaused
 from roadvision.training.checkpoint import CheckpointError, publish_checkpoint
 from roadvision.training.config import TrainConfig, load_train_config
 from roadvision.training.dataset import DatasetError
 from roadvision.training.environment import environment_info
 from roadvision.training.final_eval import (
+    LABEL_PATTERN,
     EvaluationError,
     default_predictor_factory,
     evaluate_experiment,
@@ -194,6 +199,9 @@ def evaluate_command(settings: Settings, args: argparse.Namespace) -> int:
             predictor_factory=factory,
             save_predictions=args.save_predictions,
             variant=variant,
+            label=args.label,
+            track=not args.no_tracking,
+            overwrite=args.overwrite,
         )
     except RuntimeError as exc:
         if not is_cuda_out_of_memory(exc):
@@ -224,6 +232,41 @@ STATE_KEYS = (
     "train_seconds",
     "mlflow_run_id",
 )
+
+
+EXIT_REJECTED = 5  # accept: at least one promotion condition fails
+EXIT_INCOMPLETE = 6  # accept: none fails, some are still pending
+
+
+def accept_command(settings: Settings, args: argparse.Namespace) -> int:
+    """Promotion conditions for a candidate against the champion; changes nothing else."""
+    from roadvision.training.acceptance import run_acceptance
+
+    outcome = run_acceptance(
+        Path(args.candidate),
+        Path(args.baseline),
+        settings,
+        reference=Path(args.reference) if args.reference else None,
+        label=args.label,
+        benchmarks=Path(args.benchmarks) if args.benchmarks else None,
+        resamples=args.resamples,
+        seed=args.seed,
+        recipe_changes=args.recipe_change or ["data.train_subset"],
+        out=Path(args.out) if args.out else None,
+        overwrite=args.overwrite,
+    )
+    width = max(len(c.name) for c in outcome.checks)
+    for check in outcome.checks:
+        kind = "" if check.gate else " (not a condition)"
+        print(f"{check.status.upper():8} {check.name:{width}}  {check.detail}{kind}")
+    print(f"\nverdict: {outcome.verdict.upper()}  ({outcome.files[1]})")
+    if outcome.verdict == "accepted":
+        print(
+            "Every promotion condition holds. Nothing was registered: promote only with explicit "
+            "approval, through roadvision-model register."
+        )
+        return 0
+    return EXIT_REJECTED if outcome.verdict == "rejected" else EXIT_INCOMPLETE
 
 
 def show_command(settings: Settings, args: argparse.Namespace) -> int:
@@ -371,6 +414,12 @@ def _positive_int(value: str) -> int:
     return number
 
 
+def _label(value: str) -> str:
+    if not LABEL_PATTERN.match(value):
+        raise argparse.ArgumentTypeError(f"use letters, digits and underscores only, got {value!r}")
+    return value
+
+
 def _positive_hours(value: str) -> float:
     hours = float(value)
     if not hours > 0:
@@ -432,7 +481,35 @@ def build_parser() -> argparse.ArgumentParser:
     )
     evaluate.add_argument("--save-predictions", action="store_true",
                           help="also write coco_<split>/predictions.csv.gz")  # fmt: skip
+    evaluate.add_argument(
+        "--label", type=_label,
+        help="score beside the recorded results: coco_<split>[_onnx]_<label>, nothing replaced",
+    )  # fmt: skip
+    evaluate.add_argument("--no-tracking", action="store_true",
+                          help="write the files only; leave the run's MLflow record as it is")  # fmt: skip
+    evaluate.add_argument("--overwrite", action="store_true",
+                          help="replace an existing metrics.json (refused by default)")  # fmt: skip
     evaluate.set_defaults(handler=evaluate_command)
+
+    accept = sub.add_parser(
+        "accept", help="may a candidate replace the champion? (reads results, changes nothing)"
+    )
+    accept.add_argument("--candidate", required=True, help="experiment YAML of the candidate")
+    accept.add_argument("--baseline", required=True,
+                        help="experiment YAML of the champion it must beat")  # fmt: skip
+    accept.add_argument("--reference", help="experiment YAML of the single-factor reference")
+    accept.add_argument("--label", type=_label,
+                        help="compare coco_val_<label> results (evaluate --label), not coco_val")  # fmt: skip
+    accept.add_argument("--benchmarks", help="folder with <experiment>.json of both models")
+    accept.add_argument("--resamples", type=int, default=1000,
+                        help="paired-bootstrap resamples (0: none; default 1000)")  # fmt: skip
+    accept.add_argument("--seed", type=int, default=0, help="bootstrap seed (default 0)")
+    accept.add_argument("--recipe-change", action="append", metavar="FIELD",
+                        help="config field the candidate may change against the reference "
+                             "(repeatable; default data.train_subset)")  # fmt: skip
+    accept.add_argument("--out", help="report folder (default reports/acceptance/<candidate>[_<label>])")  # fmt: skip
+    accept.add_argument("--overwrite", action="store_true", help="replace an earlier report")
+    accept.set_defaults(handler=accept_command)
 
     report = sub.add_parser("report", help="E0-E5 comparison table from the run folders")
     report.add_argument("--split", default="val", choices=["val", "test"])
@@ -481,7 +558,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     setup_logging(settings.log_level, settings.log_format)
     try:
         return args.handler(settings, args)
-    except (CheckpointError, ConfigError, DatasetError, EvaluationError, MirrorBusyError, ReportError, TrainingError, FileNotFoundError) as exc:  # fmt: skip
+    except (AcceptanceError, CheckpointError, ConfigError, DatasetError, EvaluationError, MirrorBusyError, ReportError, TrainingError, FileNotFoundError) as exc:  # fmt: skip
         logger.error(str(exc))
         return 2
 

@@ -11,6 +11,12 @@ objects), per COCO size bucket and per country, plus the measured inference time
 Results go to ``<run>/coco_<split>/metrics.json`` and, as ``coco/<split>/...`` metrics, to
 the run's MLflow record. Nothing is written when anything is missing: a model that has not
 been trained yet stays "Pending" in ``roadvision-train report``.
+
+Earlier results are never replaced silently: when the target ``metrics.json`` exists, the
+evaluation stops before predicting anything, unless ``overwrite`` is set. A ``label`` scores
+the same model again *beside* its recorded results (``coco_<split>_<label>``), e.g. to score
+several experiments with exactly the same code and machine before comparing them; with
+``track=False`` the MLflow record of that run is left as it is.
 """
 
 from __future__ import annotations
@@ -18,6 +24,7 @@ from __future__ import annotations
 import csv
 import gzip
 import json
+import re
 import time
 from collections import defaultdict
 from collections.abc import Callable
@@ -43,6 +50,7 @@ logger = get_logger(__name__)
 
 PredictorFactory = Callable[[Path, TrainConfig], Predictor]
 TrackerFactory = Callable[..., Tracker]
+LABEL_PATTERN = re.compile(r"^[A-Za-z0-9_]+$")
 
 
 class EvaluationError(RuntimeError):
@@ -53,6 +61,55 @@ class EvaluationError(RuntimeError):
 class EvaluationOutcome:
     metrics_file: Path
     report: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class SplitTruth:
+    """The ground truth every model of one split is scored against."""
+
+    dataset: Any  # roadvision.training.dataset.DatasetInfo
+    split_id: str
+    stems: list[str]  # images of the split, in manifest order
+    infos: dict[str, ImageInfo]
+    truth: list[Box]
+    image_paths: dict[str, Path]
+
+
+def result_folder(split: str, variant: str | None = None, label: str | None = None) -> str:
+    """``coco_<split>[_<variant>][_<label>]``: where an evaluation's files go in its run."""
+    return "_".join(["coco", split, *(part for part in (variant, label) if part)])
+
+
+def check_label(label: str | None) -> None:
+    if label is not None and not LABEL_PATTERN.match(label):
+        raise EvaluationError(f"label {label!r}: use letters, digits and underscores only")
+
+
+def load_split_truth(config: TrainConfig, settings: Settings, split: str) -> SplitTruth:
+    """Images and converted labels of `split` (of the experiment's split protocol, if any)."""
+    root = settings.project_root
+    dataset = describe_dataset(resolve_path(config.data.dataset, root), root)
+    data_config = load_data_config(settings=settings)
+    split_of = None
+    split_id = data_config.split_id
+    if config.data.split_protocol:
+        directory = Path(data_config.protocols_dir) / config.data.split_protocol
+        split_of = {r["stem"]: r["split"] for r in load_assignment(directory)}
+        split_id = data_config.protocol_split_id(config.data.split_protocol)
+    images, problems = read_dataset(dataset.root, len(dataset.names))
+    if problems:
+        raise EvaluationError(f"label problems in {dataset.root}: {problems[0]}")
+    chosen = [i for i in images if (split_of[i.stem] if split_of else i.split) == split]
+    if not chosen:
+        raise EvaluationError(f"no {split} images")
+    infos = {i.stem: ImageInfo(i.stem, i.width, i.height, i.country) for i in chosen}
+    truth = [
+        Box(i.stem, b.class_id, b.cx - b.w / 2, b.cy - b.h / 2, b.cx + b.w / 2, b.cy + b.h / 2)
+        for i in chosen
+        for b in i.boxes
+    ]
+    paths = {i.stem: dataset.root / i.image for i in chosen}
+    return SplitTruth(dataset, split_id, [i.stem for i in chosen], infos, truth, paths)
 
 
 def default_predictor_factory(
@@ -87,9 +144,17 @@ def evaluate_experiment(
     merge_ios: float = 0.5,
     size_reference: int = 640,
     variant: str | None = None,
+    label: str | None = None,
+    track: bool = True,
+    overwrite: bool = False,
 ) -> EvaluationOutcome:
     """Score `best.pt` (or, with `variant`, another form of it such as its ONNX export:
-    results then go to ``coco_<split>_<variant>`` and ``coco_<variant>/<split>/...``)."""
+    results then go to ``coco_<split>_<variant>`` and ``coco_<variant>/<split>/...``).
+
+    `label` adds a suffix to both (``coco_<split>[_<variant>]_<label>``) so the model can be
+    scored again without touching its recorded results; `track=False` writes files only;
+    `overwrite` allows replacing an existing ``metrics.json`` (refused by default)."""
+    check_label(label)
     root = settings.project_root
     config_path = resolve_path(config_path, root)
     config = load_train_config(config_path, root)
@@ -105,28 +170,16 @@ def evaluate_experiment(
         raise EvaluationError(
             f"{config.experiment.name} is still {state.get('status')}: finish training first"
         )
-    dataset = describe_dataset(resolve_path(config.data.dataset, root), root)
-    data_config = load_data_config(settings=settings)
-
-    split_of = None
-    split_id = data_config.split_id
-    if config.data.split_protocol:
-        directory = Path(data_config.protocols_dir) / config.data.split_protocol
-        split_of = {r["stem"]: r["split"] for r in load_assignment(directory)}
-        split_id = data_config.protocol_split_id(config.data.split_protocol)
-    images, problems = read_dataset(dataset.root, len(dataset.names))
-    if problems:
-        raise EvaluationError(f"label problems in {dataset.root}: {problems[0]}")
-    chosen = [i for i in images if (split_of[i.stem] if split_of else i.split) == split]
-    if not chosen:
-        raise EvaluationError(f"no {split} images")
-
-    infos = {i.stem: ImageInfo(i.stem, i.width, i.height, i.country) for i in chosen}
-    truth = [
-        Box(i.stem, b.class_id, b.cx - b.w / 2, b.cy - b.h / 2, b.cx + b.w / 2, b.cy + b.h / 2)
-        for i in chosen
-        for b in i.boxes
-    ]
+    folder = result_folder(split, variant, label)
+    out = run_dir / folder
+    if (out / "metrics.json").is_file() and not overwrite:
+        raise EvaluationError(
+            f"{out / 'metrics.json'} already exists and is kept: score beside it with "
+            "--label NAME, or replace it with --overwrite"
+        )
+    ground = load_split_truth(config, settings, split)
+    dataset, split_id, infos, truth = ground.dataset, ground.split_id, ground.infos, ground.truth
+    stems = ground.stems
 
     tiled: dict[str, tuple[int, int]] = {}
     windows: dict[str, list[TileWindow]] = defaultdict(list)
@@ -145,21 +198,21 @@ def evaluate_experiment(
 
     predictor = predictor_factory(weights, config)
     detections: list[Box] = []
-    whole = [i for i in chosen if i.stem not in tiled]
+    whole = [stem for stem in stems if stem not in tiled]
     started = time.perf_counter()
-    for image, prediction in zip(whole, predictor([dataset.root / i.image for i in whole]), strict=True):  # fmt: skip
+    for stem, prediction in zip(whole, predictor([ground.image_paths[s] for s in whole]), strict=True):  # fmt: skip
         scale = np.array([prediction.width, prediction.height] * 2, dtype=float)
         for xyxy, c, s in zip(
             prediction.xyxy / scale, prediction.cls, prediction.conf, strict=True
         ):
             x0, y0, x1, y1 = (float(v) for v in np.clip(xyxy, 0, 1))
-            detections.append(Box(image.stem, int(c), x0, y0, x1, y1, float(s)))
+            detections.append(Box(stem, int(c), x0, y0, x1, y1, float(s)))
     whole_seconds = time.perf_counter() - started
     started = time.perf_counter()
-    stems = sorted(tiled)
-    flat = [w for stem in stems for w in windows[stem]]
+    sliced = sorted(tiled)
+    flat = [w for stem in sliced for w in windows[stem]]
     predicted = iter(list(predictor([w.image for w in flat])))  # one batched pass
-    for stem in stems:
+    for stem in sliced:
         tile_list = windows[stem]
         predictions = [next(predicted) for _ in tile_list]
         boxes, classes, scores = sliced_prediction(tile_list, predictions, tiled[stem], merge_ios)
@@ -177,21 +230,20 @@ def evaluate_experiment(
             "split_id": split_id,
             "weights": "best.pt",
             "variant": variant,
+            "label": label,
             "best_epoch": state.get("best_epoch") or None,
-            "images": len(chosen),
+            "images": len(stems),
             "whole_images": n_whole,
             "sliced_images": n_tiled,
             "tiles_predicted": sum(len(windows[s]) for s in tiled),
             "merge_ios": merge_ios if n_tiled else None,
             "detections": len(detections),
-            "latency_ms_per_image": 1000 * (whole_seconds + sliced_seconds) / len(chosen),
+            "latency_ms_per_image": 1000 * (whole_seconds + sliced_seconds) / len(stems),
             "latency_ms_whole_image": 1000 * whole_seconds / n_whole if n_whole else None,
             "latency_ms_sliced_image": 1000 * sliced_seconds / n_tiled if n_tiled else None,
             "dataset": {"manifest_md5": dataset.manifest_md5, "dvc_md5": dataset.dvc_md5},
         }
     )
-    label = f"coco_{split}_{variant}" if variant else f"coco_{split}"
-    out = run_dir / label
     out.mkdir(parents=True, exist_ok=True)
     metrics_file = out / "metrics.json"
     write_text_lf(metrics_file, json.dumps(report, indent=2) + "\n")
@@ -202,19 +254,21 @@ def evaluate_experiment(
             for d in detections:
                 writer.writerow([d.image, d.class_id, f"{d.x0:.6f}", f"{d.y0:.6f}", f"{d.x1:.6f}", f"{d.y1:.6f}", f"{d.score:.5f}"])  # fmt: skip
 
-    tracker = tracker_factory(
-        settings=settings,
-        run_name=config.experiment.name,
-        tags={"experiment_id": config.experiment.id},
-        run_id=state.get("mlflow_run_id"),
-    )
-    if tracker.run_id != state.get("mlflow_run_id"):
-        tracker.set_tags({"evaluates_run": str(state.get("mlflow_run_id"))})
-    tracker.log_metrics(tracking_metrics(report))
-    tracker.log_artifact(metrics_file, f"evaluation/{label}")
-    tracker.finish("FINISHED")
+    if track:
+        tracker = tracker_factory(
+            settings=settings,
+            run_name=config.experiment.name,
+            tags={"experiment_id": config.experiment.id},
+            run_id=state.get("mlflow_run_id"),
+        )
+        if tracker.run_id != state.get("mlflow_run_id"):
+            tracker.set_tags({"evaluates_run": str(state.get("mlflow_run_id"))})
+        tracker.log_metrics(tracking_metrics(report))
+        tracker.log_artifact(metrics_file, f"evaluation/{folder}")
+        tracker.finish("FINISHED")
+    what = ", ".join(part for part in (variant, label) if part)
     logger.info(
-        f"{config.experiment.name}{f' ({variant})' if variant else ''} on whole {split} images: mAP50 {report['mAP50']:.4f}, "
+        f"{config.experiment.name}{f' ({what})' if what else ''} on whole {split} images: mAP50 {report['mAP50']:.4f}, "
         f"mAP50-95 {report['mAP50-95']:.4f} ({n_tiled} images by sliced inference). "
         f"{metrics_file}"
     )
@@ -222,7 +276,8 @@ def evaluate_experiment(
 
 
 def tracking_metrics(report: dict[str, Any]) -> dict[str, float]:
-    base = f"coco_{report['variant']}/{report['split']}" if report.get("variant") else f"coco/{report['split']}"  # fmt: skip
+    parts = [p for p in (report.get("variant"), report.get("label")) if p]
+    base = "_".join(["coco", *parts]) + f"/{report['split']}"
     metrics: dict[str, float] = {}
 
     def put(key: str, value: Any) -> None:

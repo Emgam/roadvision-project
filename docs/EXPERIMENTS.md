@@ -259,3 +259,60 @@ Train the chosen setting on the full training split (`train_subset: null`). Rais
 150 (patience 30) only if the dev50 run was still improving at its end, that is if its best
 epoch is close to its last epoch with `stopping_reason: max_epochs`. Then evaluate that single
 model once on the test split: `roadvision-train evaluate --config ... --split test`.
+
+## 8. Colab E4: colab_E1's recipe on the full training split (written before training)
+
+`configs/train/colab_E4_yolo11n_full_640.yaml` is `colab_E1_yolo11n_dev50_640.yaml` with one
+value changed: `train_subset: null` (30,703 training photos instead of dev50's 15,361). The
+same COCO weights, 640 px, batch 16, repeat factor sampling, `road_damage_v1`, SGD
+0.01 -> 0.0001, seed 0, deterministic, 30 epochs, patience 10. `tests/training/test_colab_e4.py`
+fails if any other value drifts, and checks the dataset numbers below against the committed
+reports.
+
+**Hypothesis.** At a fixed model, input size and schedule, YOLO11n trained on dev50 is limited
+by data: doubling the training photos raises whole-image mAP50-95 on the same validation split.
+
+**Data** (`data/subsets/dev50/selection.csv`, `reports/dataset/split_summary.json`): 30,703
+training photos, 11,759 of them background only, 44,001 boxes (20,810 longitudinal, 9,463
+transverse, 8,492 alligator, 5,236 potholes); per country 8,404 Japan, 6,529 Norway, 6,163
+India, 3,843 United States, 2,263 Czech, 1,920 China drone, 1,581 China motorbike. Repeat factor
+sampling lists **33,355** images per epoch (dev50: 16,702); the run must log
+`sampling.listed_images = 33355` and `dataset.mode = full`. Dataset: DVC
+`23c3f57830157d7ed14a613e4e58025b.dir` (76,768 files), manifest
+`33d87c1e5d89a39ec47d903466585882`, the same as every colab run.
+
+**Cost.** About twice colab_E1 per epoch: about 9-10 min on a T4, 4.5-5 h for 30 epochs, peak
+GPU memory as colab_E1 (same batch and input size). Two Colab sessions; it resumes.
+
+**Comparison: the same evaluation code for every model.** After training, E1, E2 and E4 are
+scored again on one machine and one commit, with a label so nothing recorded is replaced and
+the E1/E2 MLflow runs are left as they are:
+
+    roadvision-train evaluate --config <each> --label e4cmp --no-tracking --save-predictions
+
+`roadvision-train accept` then compares the three `coco_val_e4cmp` results. Validation only:
+the test split is not used to choose anything, and is scored once, for the final champion.
+
+**Promotion conditions** (all must hold; `accept` exits 0 only then, and still registers
+nothing):
+
+| Condition | Threshold |
+|---|---|
+| same split, images and dataset hashes for E1, E2, E4 | identical |
+| E4's recipe = E1's except `data.train_subset`; config unchanged since training | identical |
+| lineage: run `best.pt` = published `best.pt` = `model.json` = ONNX card source; one MLflow run id; DVC pointers | identical |
+| whole-image mAP50-95, E4 - E2 | above 0, paired-bootstrap 95% interval above 0 |
+| whole-image recall | not below E2's |
+| AP50-95 of every class | not below E2's by more than 0.5 point |
+| mAP50-95 of every country | not below E2's by more than 1 point |
+| ONNX export vs best.pt (mAP50 and mAP50-95) | within 0.2 point |
+| ONNX input, output, classes | the same as E2's export (API compatible) |
+| ONNX Runtime median latency, same machine | at most 10% above E2's |
+
+Reported, not conditions: E4 - E1 (the single-factor effect of the data) with its interval;
+the +1.0 point target; AP50 and country mAP50 regressions; overfitting and unstable
+validation in the training curves.
+
+**Rejection.** If the interval for E4 - E1 includes 0, the hypothesis is rejected: more data
+does not help at this model size and label quality, E2 stays champion. A run that stops
+before epoch 30 for any reason other than early stopping is a deviation and is reported as one.

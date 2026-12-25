@@ -102,7 +102,7 @@ def test_perfect_predictions_score_one_and_are_logged(harness: Harness) -> None:
     (run,) = harness.store.runs.values()
     assert run.last("coco/val/mAP50-95") == pytest.approx(1.0)
     assert "evaluation/coco_val/metrics.json" in run.artifacts
-    shifted = evaluate_experiment(harness.config, harness.settings(), predictor_factory=oracle(harness.project.dataset_root, shift=0.15), tracker_factory=harness.store.open)  # fmt: skip
+    shifted = evaluate_experiment(harness.config, harness.settings(), predictor_factory=oracle(harness.project.dataset_root, shift=0.15), tracker_factory=harness.store.open, overwrite=True)  # fmt: skip
     assert shifted.report["mAP50-95"] < 0.5
 
 
@@ -234,3 +234,46 @@ def test_an_onnx_export_is_scored_beside_best_pt_not_over_it(harness: Harness) -
 
     args = build_parser().parse_args(["evaluate", "--config", "c.yaml", "--onnx", "models/onnx/x/model.onnx"])  # fmt: skip
     assert args.onnx == "models/onnx/x/model.onnx"
+
+
+def test_recorded_results_are_never_replaced_silently(harness: Harness) -> None:
+    harness.run()
+    perfect = oracle(harness.project.dataset_root)
+    first = evaluate_experiment(harness.config, harness.settings(), predictor_factory=perfect, tracker_factory=harness.store.open)  # fmt: skip
+    recorded = first.metrics_file.read_bytes()
+
+    def never(weights: Path, config: object):  # type: ignore[no-untyped-def]
+        raise AssertionError("nothing may be predicted when the result would be refused")
+
+    with pytest.raises(EvaluationError, match="already exists and is kept"):
+        evaluate_experiment(harness.config, harness.settings(), predictor_factory=never, tracker_factory=harness.store.open)  # fmt: skip
+    assert first.metrics_file.read_bytes() == recorded
+
+
+def test_a_label_scores_beside_the_record_and_can_leave_mlflow_alone(harness: Harness) -> None:
+    harness.run()
+    perfect = oracle(harness.project.dataset_root)
+    first = evaluate_experiment(harness.config, harness.settings(), predictor_factory=perfect, tracker_factory=harness.store.open)  # fmt: skip
+    recorded = first.metrics_file.read_bytes()
+    (run,) = harness.store.runs.values()
+    keys_before = set(run.metrics)
+
+    again = evaluate_experiment(harness.config, harness.settings(), predictor_factory=oracle(harness.project.dataset_root, shift=0.15), tracker_factory=harness.store.open, label="cmp", track=False, save_predictions=True)  # fmt: skip
+    assert again.metrics_file.parent.name == "coco_val_cmp"
+    assert (again.metrics_file.parent / "predictions.csv.gz").is_file()
+    assert again.report["label"] == "cmp" and again.report["mAP50-95"] < 0.5
+    assert first.metrics_file.read_bytes() == recorded, "the recorded results stay"
+    assert set(run.metrics) == keys_before, "track=False leaves the MLflow record alone"
+
+    onnx = evaluate_experiment(harness.config, harness.settings(), predictor_factory=perfect, tracker_factory=harness.store.open, variant="onnx", label="cmp")  # fmt: skip
+    assert onnx.metrics_file.parent.name == "coco_val_onnx_cmp"
+    assert run.last("coco_onnx_cmp/val/mAP50-95") == pytest.approx(1.0)
+    with pytest.raises(EvaluationError, match="letters, digits"):
+        evaluate_experiment(harness.config, harness.settings(), predictor_factory=perfect, tracker_factory=harness.store.open, label="../up")  # fmt: skip
+
+    from roadvision.training.cli import build_parser
+
+    args = build_parser().parse_args(["evaluate", "--config", "c.yaml", "--label", "e4cmp", "--no-tracking", "--overwrite"])  # fmt: skip
+    assert (args.label, args.no_tracking, args.overwrite) == ("e4cmp", True, True)
+    with pytest.raises(SystemExit):
+        build_parser().parse_args(["evaluate", "--config", "c.yaml", "--label", "a/b"])
